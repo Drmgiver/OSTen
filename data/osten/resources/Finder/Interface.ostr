@@ -211,3 +211,18 @@ font.desktop.size=
 font.folder.family=
 font.folder.style=
 font.folder.size=
+
+# Finder list presentation and desktop item captions
+layout.list.left=8
+layout.list.indent=14
+layout.list.arrow_hit_width=17
+layout.list.rename_offset=35
+layout.list.row_baseline=16
+layout.list.name_offset=37
+label.list.date_format=%m/%d/%Y
+label.list.size_suffix= KB
+label.list.folder=Folder
+label.list.document=Document
+desktop.disk.label=OSTen
+desktop.trash.label=Trash
+desktop.label.bottom_inset=8

@@ -200,3 +200,16 @@ OSTEN-RESOURCE-INDEX/1
 0x1e910b3c|FONT|font.folder.family|font.folder.family|0|0
 0x369ac939|FONT|font.folder.style|font.folder.style|0|0
 0xa0cecded|FONT|font.folder.size|font.folder.size|0|0
+0x465e7dc6|NUMB|layout.list.left|layout.list.left|0|0
+0x481eef05|NUMB|layout.list.indent|layout.list.indent|0|0
+0x7b5bd235|NUMB|layout.list.arrow_hit_width|layout.list.arrow_hit_width|0|0
+0xdc619fb9|NUMB|layout.list.rename_offset|layout.list.rename_offset|0|0
+0xbf91dba1|NUMB|layout.list.row_baseline|layout.list.row_baseline|0|0
+0x337284d6|NUMB|layout.list.name_offset|layout.list.name_offset|0|0
+0xc4512b85|TEXT|label.list.date_format|label.list.date_format|0|0
+0x6afb7634|TEXT|label.list.size_suffix|label.list.size_suffix|0|0
+0x3a1a0471|TEXT|label.list.folder|label.list.folder|0|0
+0xb339c928|TEXT|label.list.document|label.list.document|0|0
+0x9a60ae86|TEXT|desktop.disk.label|desktop.disk.label|0|0
+0x9174b78f|TEXT|desktop.trash.label|desktop.trash.label|0|0
+0x2f6bd9ba|NUMB|desktop.label.bottom_inset|desktop.label.bottom_inset|0|0

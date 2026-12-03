@@ -85,6 +85,22 @@ const float kFinderClientMinTop = OSTenFinderResources().Number("layout.folder.m
 const float kPopupDrawerWidth = OSTenFinderResources().Number("layout.popup.width", 314, 210, 620);
 const float kPopupDrawerHeight = OSTenFinderResources().Number("layout.popup.height", 252, 160, 500);
 
+static float
+FinderListLeft(int32 depth)
+{
+    return OSTenFinderResources().Number("layout.list.left", 8, 0, 64)
+        + depth * OSTenFinderResources().Number("layout.list.indent", 14, 0, 64);
+}
+
+
+static const char*
+FinderDesktopItemLabel(bool disk)
+{
+    return disk ? OSTenFinderResources().String("desktop.disk.label", "OSTen")
+        : OSTenFinderResources().String("desktop.trash.label", "Trash");
+}
+
+
 static char
 FinderShortcut(const char* name, char fallback)
 {
@@ -489,8 +505,9 @@ public:
 		}
 		int32 hit = _ItemAt(where);
 		if (fListMode && hit >= 0 && fItems[hit].isDirectory) {
-			float arrowX = 8 + fItems[hit].depth * 14;
-			if (where.x >= arrowX && where.x <= arrowX + 17) {
+			float arrowX = FinderListLeft(fItems[hit].depth);
+			if (where.x >= arrowX && where.x <= arrowX
+                + OSTenFinderResources().Number("layout.list.arrow_hit_width", 17, 1, 64)) {
 				_ToggleExpandedFolder(fItems[hit].ref);
 				Refresh();
 				return;
@@ -860,7 +877,8 @@ private:
         fRenameIndex = index;
         		BRect editor;
 		if (fListMode) {
-			float left = 43 + item.depth * 14;
+			float left = FinderListLeft(item.depth)
+                + OSTenFinderResources().Number("layout.list.rename_offset", 35, 0, 100);
 			editor.Set(left, item.cell.top + 1,
 				std::min(Bounds().right - 8, left + 195), item.cell.bottom);
 		} else {
@@ -1150,7 +1168,7 @@ private:
 		SetHighColor(item.selected ? OSTenFinderResources().Color("color.list_item.selected_background", rgb_color{0, 0, 128, 255})
             : OSTenFinderResources().Color("color.list_item.background", rgb_color{255, 255, 255, 255}));
 		FillRect(item.cell);
-		float left = 8 + item.depth * 14;
+		float left = FinderListLeft(item.depth);
 		if (item.isDirectory) {
 			SetHighColor(item.selected ? OSTenFinderResources().Color("color.list_item.selected_arrow", rgb_color{255, 255, 255, 255})
                 : OSTenFinderResources().Color("color.list_item.arrow", rgb_color{50, 50, 50, 255}));
@@ -1172,8 +1190,10 @@ private:
 			_DrawFileIcon(icon);
 		SetHighColor(item.selected ? OSTenFinderResources().Color("color.list_item.selected_text", rgb_color{255, 255, 255, 255})
             : OSTenFinderResources().Color("color.list_item.text", rgb_color{0, 0, 0, 255}));
-		const float baseline = item.cell.top + 16;
-		const float nameLeft = left + 37;
+		const float baseline = item.cell.top
+            + OSTenFinderResources().Number("layout.list.row_baseline", 16, 1, kListRowHeight);
+		const float nameLeft = left
+            + OSTenFinderResources().Number("layout.list.name_offset", 37, 0, 100);
 		BString name(item.name);
 		TruncateString(&name, B_TRUNCATE_END,
 			std::max(0.0f, _ListBoundary(1) - nameLeft - 5));
@@ -1183,15 +1203,22 @@ private:
 		BString date;
 		if (item.modified > 0) {
 			struct tm info;
-			if (localtime_r(&item.modified, &info) != NULL)
-				date.SetToFormat("%02d/%02d/%04d",
-					info.tm_mon + 1, info.tm_mday, info.tm_year + 1900);
+			char formatted[128];
+			if (localtime_r(&item.modified, &info) != NULL
+                && strftime(formatted, sizeof(formatted),
+                    OSTenFinderResources().String("label.list.date_format", "%m/%d/%Y"),
+                    &info) != 0)
+				date = formatted;
 		}
 		BString size;
-		if (!item.isDirectory)
-			size.SetToFormat("%lld KB", (long long)std::max((off_t)1,
+		if (!item.isDirectory) {
+			size.SetToFormat("%lld", (long long)std::max((off_t)1,
 				(item.size + 1023) / 1024));
-		const BString kind(item.isDirectory ? "Folder" : "Document");
+			size << OSTenFinderResources().String("label.list.size_suffix", " KB");
+        }
+		const BString kind(item.isDirectory
+            ? OSTenFinderResources().String("label.list.folder", "Folder")
+            : OSTenFinderResources().String("label.list.document", "Document"));
 		const BString values[] = {date, size, kind};
 		for (int32 i = 1; i < 4; i++) {
 			float x = _ListBoundary(i) + 6;
@@ -2296,7 +2323,8 @@ private:
 	{
 		float width = StringWidth(label);
 		float x = hitRect.left + (hitRect.Width() - width) / 2;
-		float y = hitRect.bottom - 8;
+		float y = hitRect.bottom
+            - OSTenFinderResources().Number("desktop.label.bottom_inset", 8, 0, 72);
 		BRect labelRect(x - 3, y - 13, x + width + 3, y + 3);
 		if (selected) {
 			SetHighColor(OSTenFinderResources().Color("color.desktop.highcolor.01", rgb_color{0, 0, 128, 255}));
@@ -2332,19 +2360,19 @@ private:
     void _DrawDisk(BRect rect, bool selected)
     {
         _DrawDesktopArtwork(rect, 0);
-        _DrawLabel("OSTen", fDiskHitRect, selected);
+        _DrawLabel(FinderDesktopItemLabel(true), fDiskHitRect, selected);
     }
 
     void _DrawTrash(BRect rect, bool selected)
     {
         _DrawDesktopArtwork(rect, _TrashContainsEntries() ? 2 : 1);
-        _DrawLabel("Trash", fTrashHitRect, selected);
+        _DrawLabel(FinderDesktopItemLabel(false), fTrashHitRect, selected);
     }
 
 	void _OpenItem(desktop_item item)
 	{
 		const char* path = item == kBootVolumeItem ? "/boot" : "/boot/trash";
-		const char* title = item == kBootVolumeItem ? "OSTen" : "Trash";
+		const char* title = FinderDesktopItemLabel(item == kBootVolumeItem);
 		BEntry entry(path);
 		entry_ref ref;
 		if (entry.GetRef(&ref) == B_OK)
