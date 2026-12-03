@@ -92,12 +92,15 @@ public:
         SetHighColor(OSTenSystemResources().Color("color.strip.border", rgb_color{48, 48, 52, 255}));
         FillRect(bounds);
         SetHighColor(OSTenSystemResources().Color("color.strip.background", rgb_color{222, 222, 225, 255}));
-        FillRect(bounds.InsetByCopy(1, 1));
+        const float borderInset = OSTenSystemResources().Number("strip.edge.border_inset", 1, 0, 12);
+        FillRect(bounds.InsetByCopy(borderInset, borderInset));
         SetHighColor(OSTenSystemResources().Color("color.strip.highlight", rgb_color{255, 255, 255, 255}));
-        StrokeLine(BPoint(2, 2), BPoint(bounds.right - 2, 2));
+        const float edgeInset = OSTenSystemResources().Number("strip.edge.line_inset", 2, 0, 12);
+        StrokeLine(BPoint(edgeInset, edgeInset),
+            BPoint(bounds.right - edgeInset, edgeInset));
         SetHighColor(OSTenSystemResources().Color("color.strip.shadow", rgb_color{110, 110, 116, 255}));
-        StrokeLine(BPoint(2, bounds.bottom - 2),
-            BPoint(bounds.right - 2, bounds.bottom - 2));
+        StrokeLine(BPoint(edgeInset, bounds.bottom - edgeInset),
+            BPoint(bounds.right - edgeInset, bounds.bottom - edgeInset));
 
         SetHighColor(OSTenSystemResources().Color("color.strip.handle_text", rgb_color{25, 25, 28, 255}));
         BFont handleFont = OSTenSystemResources().Font(
@@ -115,13 +118,16 @@ public:
         BFont moduleFont = OSTenSystemResources().Font(
             "strip.font.modules", be_plain_font);
         SetFont(&moduleFont);
+        const float dividerInset = OSTenSystemResources().Number("strip.divider.vertical_inset", 4, 0, 16);
+        const float highlightOffset = OSTenSystemResources().Number("strip.divider.highlight_offset", 1, 0, 12);
         for (size_t i = 0; i < _VisibleModules().size(); ++i) {
             const float left = _HandleWidth() + i * _ModuleWidth();
             SetHighColor(OSTenSystemResources().Color("color.strip.divider", rgb_color{130, 130, 134, 255}));
-            StrokeLine(BPoint(left, 4), BPoint(left, bounds.bottom - 4));
+            StrokeLine(BPoint(left, dividerInset),
+                BPoint(left, bounds.bottom - dividerInset));
             SetHighColor(OSTenSystemResources().Color("color.strip.divider_highlight", rgb_color{250, 250, 250, 255}));
-            StrokeLine(BPoint(left + 1, 4),
-                BPoint(left + 1, bounds.bottom - 4));
+            StrokeLine(BPoint(left + highlightOffset, dividerInset),
+                BPoint(left + highlightOffset, bounds.bottom - dividerInset));
             SetHighColor(OSTenSystemResources().Color("color.strip.module_text", rgb_color{20, 20, 25, 255}));
             const std::string* module = _ModuleForSlot(i);
             if (module == NULL) continue;
@@ -231,8 +237,10 @@ private:
         // Finder's first collapsed tab begins at screen.bottom - 20.
         // Position the Control Strip just above that row with a 2px gap,
         // retaining the classic fixed-left edge and rightward expansion.
-        const float left = screen.left + 5;
-        const float tabTop = screen.bottom - 20;
+        const float left = screen.left
+            + OSTenSystemResources().Number("layout.control_strip.left_inset", 5, 0, 400);
+        const float tabTop = screen.bottom
+            - OSTenSystemResources().Number("layout.control_strip.bottom_reference", 20, 0, 400);
         const float top = tabTop - OSTenSystemResources().Number(
             "layout.control_strip.gap", 2, 0, 20) - _StripHeight();
         return BRect(left, top, left + width - 1,

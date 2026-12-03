@@ -194,7 +194,7 @@ public:
         fBytes(usage.residentBytes),
         fLargest(largest)
     {
-        SetHeight(34);
+        SetHeight(OSTenSystemResources().Number("about.app_row.height", 34, 14, 96));
     }
 
     team_id Team() const { return fTeam; }
@@ -202,7 +202,7 @@ public:
     void Update(BView* owner, const BFont* font) override
     {
         BListItem::Update(owner, font);
-        SetHeight(34);
+        SetHeight(OSTenSystemResources().Number("about.app_row.height", 34, 14, 96));
     }
 
     void DrawItem(BView* owner, BRect frame, bool complete) override
@@ -220,13 +220,23 @@ public:
         BFont font;
         owner->GetFont(&font);
         BString label(fName);
-        font.TruncateString(&label, B_TRUNCATE_END, 288);
-        owner->DrawString(label.String(), BPoint(frame.left + 10, frame.top + 20));
+        font.TruncateString(&label, B_TRUNCATE_END,
+            OSTenSystemResources().Number("about.app_row.label_limit", 288, 24, 1000));
+        const float baseline = frame.top
+            + OSTenSystemResources().Number("about.app_row.baseline", 20, 2, 96);
+        const float labelX = frame.left
+            + OSTenSystemResources().Number("about.app_row.label_left", 10, 0, 120);
+        owner->DrawString(label.String(), BPoint(labelX, baseline));
 
         // App bars are scaled against the largest currently listed app.
         // They are not a partition of the computer's physical RAM.
-        float left = frame.right - 181;
-        BRect bar(left, frame.top + 11, left + 88, frame.top + 22);
+        const float left = frame.right
+            - OSTenSystemResources().Number("about.app_row.bar_right_inset", 181, 0, 600);
+        const float barTop = frame.top
+            + OSTenSystemResources().Number("about.app_row.bar_top", 11, 0, 96);
+        const float barWidth = OSTenSystemResources().Number("about.app_row.bar_width", 88, 3, 550);
+        const float barHeight = OSTenSystemResources().Number("about.app_row.bar_height", 11, 3, 86);
+        const BRect bar(left, barTop, left + barWidth, barTop + barHeight);
         owner->SetHighColor(kBorder);
         owner->StrokeRect(bar);
         float fraction = fLargest > 0
@@ -234,7 +244,7 @@ public:
         if (fraction > 1)
             fraction = 1;
         if (fraction > 0) {
-            float width = std::max(1.0f, fraction * 86.0f);
+            float width = std::max(1.0f, fraction * (bar.Width() - 2.0f));
             owner->SetHighColor(kBlue);
             owner->FillRect(BRect(bar.left + 1, bar.top + 1,
                 bar.left + width, bar.bottom - 1));
@@ -243,7 +253,9 @@ public:
         BString memory = FormatMemory(fBytes);
         owner->SetHighColor(kInk);
         owner->DrawString(memory.String(),
-            BPoint(frame.right - 83, frame.top + 20));
+            BPoint(frame.right
+                - OSTenSystemResources().Number("about.app_row.value_right_inset", 83, 0, 600),
+                baseline));
     }
 
 private:

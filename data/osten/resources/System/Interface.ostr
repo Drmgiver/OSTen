@@ -311,3 +311,20 @@ strip.font.modules.size=
 
 # Expanded clock display format
 clock.long_format=%A, %B %d, %Y\\n%I:%M:%S %p %Z
+
+# About application rows and Control Strip drawing geometry
+about.app_row.height=34
+about.app_row.label_limit=288
+about.app_row.baseline=20
+about.app_row.label_left=10
+about.app_row.bar_right_inset=181
+about.app_row.bar_top=11
+about.app_row.bar_width=88
+about.app_row.bar_height=11
+about.app_row.value_right_inset=83
+strip.edge.border_inset=1
+strip.edge.line_inset=2
+strip.divider.vertical_inset=4
+strip.divider.highlight_offset=1
+layout.control_strip.left_inset=5
+layout.control_strip.bottom_reference=20
