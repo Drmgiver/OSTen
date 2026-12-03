@@ -220,8 +220,10 @@ active order, and reorder controls before saving.
 - **Save** writes changed definitions and control ordering to the
   visible `Interface.ostr` and creates indexed IDs for new keys in
   `ResourceIndex.osti`. Save reports an error if the index cannot
-  be updated. Per-file writes are atomic and preserve permission bits;
-  there is not yet a two-file transactional commit.
+  be updated. ResEdit stages both files, keeping their permission bits,
+  then writes the manifest last. If that fails it attempts to restore the
+  old index. A crash can leave unused index entries; this is not a
+  crash-atomic two-file commit.
 - **Revert** reloads the current document on disk.
 
 The common dialog loader now supports `checkbox` and `slider` and

@@ -53,6 +53,10 @@ jobs:
             /tmp/osten-resource-index-smoke \
               "data/osten/resources/$app/ResourceIndex.osti"
           done
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread -Isrc/apps/osten \
+            src/apps/osten/tests/ResourceSaveHostTest.cpp \
+            -o /tmp/osten-resource-save-smoke
+          /tmp/osten-resource-save-smoke
 
       - name: Install host dependencies
         run: |

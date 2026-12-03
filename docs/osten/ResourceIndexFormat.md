@@ -262,10 +262,11 @@ view constructors keyed by type without changing the common loader.
 
 The graphical dialog editor can create and reorder controls. It writes
 new stable IDs to the index, preserving the current application ID
-namespace. `Interface.ostr` and `ResourceIndex.osti` are independently
-atomic files; a failure after saving the manifest is reported rather
-than falsely claiming the whole operation succeeded. A future
-transactional resource container should eliminate this gap.
+namespace. ResEdit stages both files and validates the new index before
+publishing it. The manifest is installed last. If that replacement fails,
+ResEdit attempts to restore the prior index and reports if restoration also
+fails. A crash between renames can leave unused index entries; this is not
+an atomic two-file commit or power-loss guarantee.
 
 ## File-backed binary assets (November 18, 2026)
 

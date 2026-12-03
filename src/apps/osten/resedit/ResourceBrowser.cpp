@@ -6,6 +6,7 @@
 #include "OSTenMessages.h"
 #include "OSTenResources.h"
 #include "OSTenResourceIndex.h"
+#include "OSTenResourceSave.h"
 #include "OSTenDialogLayout.h"
 
 #include <Alert.h>
@@ -1005,151 +1006,13 @@ private:
     BFilePanel* fPicker;
 };
 
-// A real hierarchical menu-order editor. This edits the stable command-ID
-// sequence, not executable commands. Labels live in the target's own catalog.
-// Preserve all unrelated lines exactly. The completed temporary file is
-// atomically renamed over the selected manifest; the Owner owns backups.
-static bool
-WriteResourceValues(const std::string& path,
-    const std::map<std::string, std::string>& replacements,
-    bool allowNewKeys = false)
-{
-    if (replacements.empty()) return false;
-    FILE* input = fopen(path.c_str(), "rb");
-    if (input == NULL) return false;
-    struct stat previous;
-    bool haveMode = fstat(fileno(input), &previous) == 0;
-    std::string output;
-    char row[8192];
-    std::set<std::string> found;
-    while (fgets(row, sizeof(row), input) != NULL) {
-        std::string line(row);
-        size_t equals = line.find('=');
-        std::string key = equals == std::string::npos
-            ? "" : line.substr(0, equals);
-        std::map<std::string, std::string>::const_iterator changed
-            = replacements.find(key);
-        if (changed != replacements.end()) {
-            output += key + "=" + changed->second + "\n";
-            found.insert(key);
-        } else {
-            output += line;
-        }
-    }
-    bool readOK = !ferror(input);
-    fclose(input);
-    if (!readOK || (!allowNewKeys && found.size() != replacements.size()))
-        return false;
-    if (allowNewKeys) {
-        for (std::map<std::string, std::string>::const_iterator it
-                = replacements.begin(); it != replacements.end(); ++it) {
-            if (found.find(it->first) == found.end())
-                output += it->first + "=" + it->second + "\n";
-        }
-    }
-    std::string temporary = path + ".tmp.XXXXXX";
-    std::vector<char> name(temporary.begin(), temporary.end());
-    name.push_back('\0');
-    int fd = mkstemp(name.data());
-    if (fd < 0) return false;
-    // An atomic replacement must preserve the original file's permissions.
-    bool ok = !haveMode || fchmod(fd, previous.st_mode & 07777) == 0;
-    size_t written = 0;
-    while (ok && written < output.size()) {
-        ssize_t count = write(fd, output.data() + written,
-            output.size() - written);
-        if (count <= 0) { ok = false; break; }
-        written += (size_t)count;
-    }
-    if (ok && fsync(fd) != 0) ok = false;
-    if (close(fd) != 0) ok = false;
-    if (ok && rename(name.data(), path.c_str()) == 0)
-        return true;
-    unlink(name.data());
-    return false;
-}
-
-// Preserve typed stable IDs when the Owner adds a control at runtime.
-// Append only newly introduced keys; no existing index entries are rewritten.
-// Failure is reported, rather than pretending the index and manifest agree.
-static bool
-IndexNewResourceKeys(const ResourceEntry& parent,
-    const std::map<std::string, std::string>& additions)
-{
-    if (additions.empty()) return true;
-    const std::string indexPath = Parent(parent.path) + "/ResourceIndex.osti";
-    if (!ExistingFile(indexPath))
-        return true; // Unindexed legacy applications remain supported.
-    std::map<std::string, OSTenIndexedResource> items;
-    if (!OSTenReadResourceIndex(indexPath, items))
-        return false;
-    FILE* input = fopen(indexPath.c_str(), "rb");
-    if (input == NULL) return false;
-    struct stat metadata;
-    const bool haveMode = fstat(fileno(input), &metadata) == 0;
-    std::string body;
-    char line[8192];
-    while (fgets(line, sizeof(line), input) != NULL)
-        body += line;
-    bool ok = !ferror(input);
-    fclose(input);
-    if (!ok) return false;
-    std::set<uint32_t> identities;
-    for (std::map<std::string, OSTenIndexedResource>::const_iterator it
-            = items.begin(); it != items.end(); ++it)
-        identities.insert(it->second.id);
-    for (std::map<std::string, std::string>::const_iterator it
-            = additions.begin(); it != additions.end(); ++it) {
-        if (items.find(it->first) != items.end())
-            continue;
-        const uint32 id = OSTenStableResourceID(parent.application, it->first);
-        if (!identities.insert(id).second)
-            return false;
-        char number[20];
-        snprintf(number, sizeof(number), "0x%08lx", (unsigned long)id);
-        // Index each new field by its actual role, not by the type of
-        // its parent dialog. Newly authored control frames are layouts;
-        // captions and action bindings are normal editable text.
-        std::string type = "TEXT";
-        if (EndsWith(it->first, ".frame") || EndsWith(it->first, ".frame_key")
-            || EndsWith(it->first, ".window_frame_key"))
-            type = "WLAY";
-        else if (EndsWith(it->first, ".controls"))
-            type = "DLOG";
-        else if (EndsWith(it->first, ".background"))
-            type = "COLR";
-        else if (EndsWith(it->first, ".order"))
-            type = "MENU";
-        body += std::string(number) + "|" + type + "|"
-            + it->first + "|" + it->first + "|0|0\n";
-    }
-    std::string temporary = indexPath + ".tmp.XXXXXX";
-    std::vector<char> name(temporary.begin(), temporary.end());
-    name.push_back('\0');
-    int fd = mkstemp(name.data());
-    if (fd < 0) return false;
-    ok = !haveMode || fchmod(fd, metadata.st_mode & 07777) == 0;
-    size_t written = 0;
-    while (ok && written < body.size()) {
-        ssize_t amount = write(fd, body.data() + written,
-            body.size() - written);
-        if (amount <= 0) { ok = false; break; }
-        written += (size_t)amount;
-    }
-    if (ok && fsync(fd) != 0) ok = false;
-    if (close(fd) != 0) ok = false;
-    if (ok && rename(name.data(), indexPath.c_str()) == 0)
-        return true;
-    unlink(name.data());
-    return false;
-}
-
 static bool
 WriteResourceValue(const ResourceEntry& item, const std::string& value)
 {
     std::map<std::string, std::string> changes;
     changes[item.key] = value;
-    return WriteResourceValues(item.path, changes);
+    return OSTenSaveResourceValues(item.path, item.application, changes, false)
+        == OSTenResourceSaveResult::Saved;
 }
 
 class MenuEditorWindow : public BWindow {
@@ -2100,24 +1963,16 @@ private:
                 fWindowFrame.right, fWindowFrame.bottom);
             edits[fWindowKey] = window;
         }
-        // Track newly authored resource fields so they receive stable IDs
-        // in the same public index used by the browser and native clients.
-        std::map<std::string, std::string> additions;
-        for (std::map<std::string, std::string>::const_iterator it
-                = edits.begin(); it != edits.end(); ++it) {
-            if (fValues.find(it->first) == fValues.end())
-                additions[it->first] = it->second;
-        }
-        bool saved = WriteResourceValues(fEntry.path, edits, true);
-        bool indexed = saved && IndexNewResourceKeys(fEntry, additions);
+        const OSTenResourceSaveResult result = OSTenSaveResourceValues(
+            fEntry.path, fEntry.application, edits, true);
+        const bool saved = result == OSTenResourceSaveResult::Saved;
         if (saved) {
-            for (std::map<std::string, std::string>::const_iterator it
-                    = edits.begin(); it != edits.end(); ++it)
-                fValues[it->first] = it->second;
+            for (const auto& edit : edits)
+                fValues[edit.first] = edit.second;
         }
-        if (saved && !indexed) {
+        if (result == OSTenResourceSaveResult::IndexRollbackFailed) {
             fStatus->SetText(BrowserUI().String("browser.layout.index_failed",
-                "Layout saved but resource index could not be updated"));
+                "Layout unchanged, but the unused index entries could not be removed"));
             return;
         }
         fStatus->SetText(BrowserUI().String(saved
