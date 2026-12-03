@@ -346,10 +346,11 @@ public:
         struct tm clock;
         localtime_r(&now, &clock);
         char text[128];
-        strftime(text, sizeof(text),
-            OSTenSystemResources().String("clock.long_format",
-                "%A, %B %d, %Y\\n%I:%M:%S %p %Z"),
-            &clock);
+        if (strftime(text, sizeof(text),
+                OSTenSystemResources().String("clock.long_format",
+                    "%A, %B %d, %Y\\n%I:%M:%S %p %Z"),
+                &clock) == 0)
+            text[0] = '\0';
         (new BAlert(OSTenSystemResources().String("dialog.clock.title", "OSTen Clock"), text,
             OSTenSystemResources().String("dialog.ok", "OK")))->Go(NULL);
     }

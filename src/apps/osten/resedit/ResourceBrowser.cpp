@@ -194,7 +194,7 @@ OwnerMayWrite(const std::string& path)
         || reply.FindBool("unlocked", &unlocked) != B_OK || !unlocked) {
         (new BAlert(BrowserUI().String("browser.alert.locked_title", "System Folder locked"),
             BrowserUI().String("browser.alert.locked_message", "Unlock System Folder Access from Finder's Special menu first."),
-            "OK"))->Go();
+            BrowserUI().String("editor.alert.ok", "OK")))->Go();
         return false;
     }
     return true;
@@ -681,7 +681,7 @@ public:
         if (!ReadPixels(entry, rgba)) {
             (new BAlert(BrowserUI().String("browser.alert.cannot_open_title", "Cannot open artwork"),
                 BrowserUI().String("browser.alert.cannot_open_message", "The RGBA image is missing or has the wrong dimensions."),
-                "OK"))->Go();
+                BrowserUI().String("editor.alert.ok", "OK")))->Go();
             PostMessage(B_QUIT_REQUESTED);
             return;
         }
@@ -2339,7 +2339,7 @@ private:
                 "This selection has no editable OSTen resource catalog.\n"
                 "Choose a native OSTen app or an .ostr file. Editing arbitrary "
                 "compiled Haiku resources is not implemented yet."),
-            "OK"))->Go();
+            BrowserUI().String("editor.alert.ok", "OK")))->Go();
     }
 
     void _Scan()
@@ -2349,7 +2349,8 @@ private:
         FILE* file = fopen(fPath.c_str(), "rb");
         if (file == NULL) {
             (new BAlert(BrowserUI().String("browser.alert.file_unavailable_title", "Resource file unavailable"),
-                BrowserUI().String("browser.alert.file_unavailable_message", "Could not read the selected resource manifest."), "OK"))->Go();
+                BrowserUI().String("browser.alert.file_unavailable_message", "Could not read the selected resource manifest."),
+                BrowserUI().String("editor.alert.ok", "OK")))->Go();
             return;
         }
         std::vector<ResourceEntry> entries;
@@ -2389,7 +2390,7 @@ private:
         if (!readOK) {
             (new BAlert(BrowserUI().String("browser.alert.read_failed_title", "Resource read failed"),
                 BrowserUI().String("browser.alert.read_failed_message", "The resource manifest could not be read completely."),
-                "OK"))->Go();
+                BrowserUI().String("editor.alert.ok", "OK")))->Go();
             return;
         }
 

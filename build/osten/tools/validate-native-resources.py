@@ -103,6 +103,32 @@ def validate_app(app: str) -> None:
           f"{len(artwork)} artworks, {len(values)} editable manifest keys")
 
 
+def check_native_catalog_bindings() -> None:
+    """A source-level fallback must not be the only way to supply a resource."""
+    accessors = {
+        "Finder": ("finder", "OSTenFinderResources"),
+        "System": ("system", "OSTenSystemResources"),
+        "ResourceEditor": ("resedit", "EditorResources|BrowserUI"),
+    }
+    for app, (folder, names) in accessors.items():
+        pattern = re.compile(
+            rf'(?:{names})\(\)\s*\.\s*(String|Rect|Color|Number|Point|Font)'
+            r'\(\s*"([A-Za-z0-9._-]+)"')
+        values = parse_manifest(BASE / app / "Interface.ostr")
+        entries = parse_index(BASE / app / "ResourceIndex.osti")
+        keys = set()
+        for file in (ROOT / "src" / "apps" / "osten" / folder).glob("*.cpp"):
+            for method, key in pattern.findall(file.read_text(encoding="utf-8")):
+                if method == "Font":
+                    keys.update(f"{key}.{part}"
+                                for part in ("family", "style", "size"))
+                else:
+                    keys.add(key)
+        missing = sorted(keys - (set(values) & set(entries)))
+        check(not missing, f"{app}: uneditable literal catalog bindings: {missing}")
+        print(f"{app}: {len(keys)} literal UI catalog bindings checked")
+
+
 def check_editor_bindings() -> None:
     manifest = parse_manifest(BASE / "ResourceEditor" / "Interface.ostr")
     source = (
@@ -391,6 +417,7 @@ def main() -> int:
     validate_osten_classic_decorator()
     for app in APPS:
         validate_app(app)
+    check_native_catalog_bindings()
     check_editor_bindings()
     validate_pixel_canvas_defaults()
     validate_layout_canvas_defaults()

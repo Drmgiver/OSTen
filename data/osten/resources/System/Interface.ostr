@@ -283,3 +283,31 @@ about.controls=apps
 about.control.apps.type=list
 about.control.apps.frame_key=about.app_list_frame
 about.control.apps.background=255,255,255
+
+# Native font overrides (empty uses the existing system default)
+about.font.app_row.family=
+about.font.app_row.style=
+about.font.app_row.size=
+about.font.body.family=
+about.font.body.style=
+about.font.caption.family=
+about.font.caption.style=
+about.font.heading.family=
+about.font.heading.style=
+about.font.title.family=
+about.font.title.style=
+font.system_clock.family=
+font.system_clock.style=
+font.system_clock.size=
+font.system_notices.family=
+font.system_notices.style=
+font.system_notices.size=
+strip.font.handle.family=
+strip.font.handle.style=
+strip.font.handle.size=
+strip.font.modules.family=
+strip.font.modules.style=
+strip.font.modules.size=
+
+# Expanded clock display format
+clock.long_format=%A, %B %d, %Y\\n%I:%M:%S %p %Z

@@ -203,3 +203,11 @@ dialog.info.close=Close
 # Additional Owner-editable native messages and display format strings
 dialog.system_folder_access.open_failed=Cannot open the System Folder. It remains locked.
 dialog.system_folder_access.locked_again=The System Folder is locked again.
+
+# Native font overrides (empty uses the existing system default)
+font.desktop.family=
+font.desktop.style=
+font.desktop.size=
+font.folder.family=
+font.folder.style=
+font.folder.size=

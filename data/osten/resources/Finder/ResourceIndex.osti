@@ -194,3 +194,9 @@ OSTEN-RESOURCE-INDEX/1
 0x244704bf|DLOG|dialog.info.close|dialog.info.close|0|0
 0xbcccffde|TEXT|dialog.system_folder_access.open_failed|dialog.system_folder_access.open_failed|0|0
 0x5cba4247|TEXT|dialog.system_folder_access.locked_again|dialog.system_folder_access.locked_again|0|0
+0xab032e34|FONT|font.desktop.family|font.desktop.family|0|0
+0x96ac95c1|FONT|font.desktop.style|font.desktop.style|0|0
+0x534bf885|FONT|font.desktop.size|font.desktop.size|0|0
+0x1e910b3c|FONT|font.folder.family|font.folder.family|0|0
+0x369ac939|FONT|font.folder.style|font.folder.style|0|0
+0xa0cecded|FONT|font.folder.size|font.folder.size|0|0

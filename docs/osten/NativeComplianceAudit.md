@@ -484,3 +484,26 @@ the resource preflight validates typed default values and that
 drawing/selection reference the same helper paths. These changes
 address the Resource Editor's own designer canvas, not the remaining
 System, Finder or cross-file transaction compliance gaps.
+
+## Cross-component catalog coverage and live acceptance
+
+The catalog preflight now fails if a literal Finder, System, or ResEdit
+UI resource lookup lacks a packaged editable entry. This includes the
+family, style, and size keys for named fonts. Empty font overrides keep
+the original host defaults. System's expanded clock format is indexed,
+and five ResEdit browser alerts now use its indexed shared OK caption.
+
+This is a source-level guard, not proof of complete resource exposure:
+dynamic keys, native controls constructed outside the resource composer,
+and format-specific editor behavior still need separate coverage.
+
+For each candidate build, use a disposable writable OSTen VM and open the
+installed Finder, System, and Resource Editor through ResEdit's normal
+Open dialog. For each, browse its types, change a text resource and a
+non-text resource with the appropriate editor, save, and relaunch the
+owning component (or reboot for System). Confirm the changed UI and that
+ResEdit reopens the same values under the original IDs. Exercise a Finder
+icon or dialog, a System clock or notification, and ResEdit's own window
+or alert. Include a locked System Folder refusal, an Owner-unlocked
+save, and a clean default-image check. Record the image SHA, test steps
+and screenshots. Do not substitute index/boot CI for this interaction.
