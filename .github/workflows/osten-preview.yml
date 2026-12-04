@@ -147,11 +147,19 @@ jobs:
           grep -F "OSTEN_TRANSFER_TESTS_PASS 21" preview-boot/serial.log
           cp generated.x86_64/build-manifest.txt preview-boot/build-manifest.txt
 
+      # Separate boots keep the Finder transfer and Resource Editor paths
+      # independent. Both use the same preview image in snapshot mode.
+      - name: Launch Resource Editor in the preview VM
+        run: |
+          OSTEN_VERIFY_RESEDIT=1 bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-resedit
+
       - name: Save preview boot evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: osten-preview-boot-${{ github.sha }}
-          path: preview-boot/
+          path: |
+            preview-boot/
+            preview-resedit/
           if-no-files-found: warn
           retention-days: 7
