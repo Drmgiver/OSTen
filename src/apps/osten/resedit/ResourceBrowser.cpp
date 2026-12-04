@@ -3,6 +3,7 @@
 // catalog is a compatibility source until the native typed resource format
 // is defined. Raw RGBA images are genuine editable resource entries.
 #include "ResourceBrowser.h"
+#include "ResourceFilePanel.h"
 #include "OSTenMessages.h"
 #include "OSTenResources.h"
 #include "OSTenResourceIndex.h"
@@ -916,6 +917,7 @@ private:
             BMessage selected(kAssetChosen);
             fPicker = new BFilePanel(B_OPEN_PANEL, &receiver,
                 NULL, B_FILE_NODE, false, &selected);
+            OSTenPrepareResourceFilePanel(*fPicker, BrowserUI(), "asset");
         }
         fPicker->Show();
     }
@@ -2140,6 +2142,7 @@ private:
             BMessage open(kFileChosen);
             fPicker = new BFilePanel(B_OPEN_PANEL, new BMessenger(this),
                 NULL, B_FILE_NODE | B_DIRECTORY_NODE, false, &open);
+            OSTenPrepareResourceFilePanel(*fPicker, BrowserUI(), "open");
             BEntry boot("/boot");
             entry_ref bootRef;
             if (boot.GetRef(&bootRef) == B_OK)

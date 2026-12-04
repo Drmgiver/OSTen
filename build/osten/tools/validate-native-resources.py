@@ -129,6 +129,34 @@ def check_native_catalog_bindings() -> None:
         print(f"{app}: {len(keys)} literal UI catalog bindings checked")
 
 
+def check_file_panel_resources() -> None:
+    """Check each ResEdit chooser connects to a packaged, typed role."""
+    root = ROOT / "src" / "apps" / "osten" / "resedit"
+    calls = re.compile(
+        r'OSTenPrepareResourceFilePanel\(\*\w+, (?:BrowserUI|EditorResources)'
+        r'\(\), "(\w+)"\);')
+    roles = []
+    expected = {"open", "asset", "target", "artwork"}
+    for name in ("ResourceBrowser.cpp", "ResourceEditor.cpp"):
+        source = (root / name).read_text(encoding="utf-8")
+        found = calls.findall(source)
+        check(len(found) == source.count("new BFilePanel"),
+              f"ResourceEditor: unbound file panel in {name}")
+        roles.extend(found)
+    check(len(roles) == len(expected) and set(roles) == expected,
+          f"ResourceEditor: unexpected file panel roles {roles}")
+    values = parse_manifest(BASE / "ResourceEditor" / "Interface.ostr")
+    entries = parse_index(BASE / "ResourceEditor" / "ResourceIndex.osti")
+    for role in expected:
+        for field, kind in (("accept", "TEXT"), ("cancel", "TEXT"),
+                            ("title", "TEXT"), ("width", "NUMB"),
+                            ("height", "NUMB")):
+            key = f"file_panel.{role}.{field}"
+            check(key in values and key in entries and entries[key][1] == kind,
+                  f"ResourceEditor: file panel resource {key} missing or mistyped")
+    print("ResourceEditor: editable settings for four file panels checked")
+
+
 def check_editor_bindings() -> None:
     manifest = parse_manifest(BASE / "ResourceEditor" / "Interface.ostr")
     source = (
@@ -418,6 +446,7 @@ def main() -> int:
     for app in APPS:
         validate_app(app)
     check_native_catalog_bindings()
+    check_file_panel_resources()
     check_editor_bindings()
     validate_pixel_canvas_defaults()
     validate_layout_canvas_defaults()

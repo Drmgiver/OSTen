@@ -22,6 +22,7 @@
 #include "OSTenResourceIndex.h"
 #include "OSTenGlobalMenu.h"
 #include "ResourceBrowser.h"
+#include "ResourceFilePanel.h"
 #include <ScrollView.h>
 #include <StringItem.h>
 #include <StringView.h>
@@ -432,6 +433,7 @@ private:
             BMessage chosen(kTargetChosen);
             fTargetPicker = new BFilePanel(B_OPEN_PANEL, &target, NULL,
                 B_FILE_NODE | B_DIRECTORY_NODE, false, &chosen);
+            OSTenPrepareResourceFilePanel(*fTargetPicker, EditorResources(), "target");
             BEntry boot("/boot");
             entry_ref bootRef;
             if (boot.GetRef(&bootRef) == B_OK)
@@ -800,6 +802,7 @@ private:
             BMessage selected(kImageChosen);
             fPicker = new BFilePanel(B_OPEN_PANEL, &target, NULL,
                 B_FILE_NODE, false, &selected);
+            OSTenPrepareResourceFilePanel(*fPicker, EditorResources(), "artwork");
         }
         fPicker->Show();
     }

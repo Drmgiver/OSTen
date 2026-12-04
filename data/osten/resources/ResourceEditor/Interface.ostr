@@ -671,3 +671,25 @@ browser.layout.min_window_width=40
 browser.layout.min_window_height=35
 browser.layout.min_control_width=20
 browser.layout.min_control_height=15
+
+# Native ResEdit file pickers: blank and zero preserve toolkit defaults
+file_panel.open.accept=
+file_panel.open.cancel=
+file_panel.open.title=
+file_panel.open.width=0
+file_panel.open.height=0
+file_panel.asset.accept=
+file_panel.asset.cancel=
+file_panel.asset.title=
+file_panel.asset.width=0
+file_panel.asset.height=0
+file_panel.target.accept=
+file_panel.target.cancel=
+file_panel.target.title=
+file_panel.target.width=0
+file_panel.target.height=0
+file_panel.artwork.accept=
+file_panel.artwork.cancel=
+file_panel.artwork.title=
+file_panel.artwork.width=0
+file_panel.artwork.height=0

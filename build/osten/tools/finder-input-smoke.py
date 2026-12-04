@@ -126,6 +126,30 @@ screenshot('finder')
 if mode == '--open-only':
     connection.close()
     raise SystemExit(0)
+if mode == '--resedit-open':
+    open_folder_named('Applications', output / 'finder.ppm')
+    screenshot('resedit-applications')
+    open_folder_named('Resource', output / 'resedit-applications.ppm')
+    screenshot('resedit-file-panel')
+    key('esc')
+    screenshot('resedit-browser')
+    # The application launches the native Open chooser first. Leaving it
+    # must expose ResEdit's own resource-type browser, not a Finder window.
+    with Image.open(output / 'resedit-browser.ppm') as image:
+        image = image.convert('RGB')
+        scaled = image.resize((image.width * 3, image.height * 3),
+            Image.Resampling.NEAREST)
+        png = io.BytesIO()
+        scaled.save(png, format='PNG')
+    result = subprocess.run(
+        ['tesseract', 'stdin', 'stdout', '--psm', '11'],
+        input=png.getvalue(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        check=True)
+    text = ''.join(ch for ch in result.stdout.decode().lower() if ch.isalnum())
+    if 'reseditresourcetypes' not in text:
+        raise RuntimeError('ResEdit resource type browser title was not visible')
+    connection.close()
+    raise SystemExit(0)
 if mode != 'test':
     raise RuntimeError(f'Unknown smoke mode: {mode}')
 

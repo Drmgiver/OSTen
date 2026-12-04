@@ -306,3 +306,22 @@ The Resource Editor's `browser.layout.*` resources now include
 `control_label_offset`, minimum resize dimensions and appearance
 colors. The mouse hit areas use the same geometry helpers as the
 visible handles; edits apply after restarting Resource Editor.
+
+## Native file chooser appearance
+
+ResEdit exposes separate settings for the main Open panel, binary asset
+replacement, property-editor target, and artwork import. In ResEdit's
+own catalog, browse the `file_panel.open.*`, `file_panel.asset.*`,
+`file_panel.target.*`, and `file_panel.artwork.*` entries. Each group
+contains a title, accept and cancel captions, and width and height.
+Blank captions and zero dimensions keep the translated system defaults
+and prior native size. These settings don't change accepted item types
+or navigation. Relaunch ResEdit to load saved values.
+
+For a disposable preview VM, an opt-in launch check opens the installed
+Resource Editor through Finder, captures the native chooser, dismisses it,
+and checks for the resource browser title:
+
+    OSTEN_VERIFY_RESEDIT=1 bash build/osten/tools/boot-smoke path/to/preview.image evidence
+
+This is launch evidence only, not edit/save/relaunch acceptance.
