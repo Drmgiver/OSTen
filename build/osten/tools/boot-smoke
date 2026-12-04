@@ -55,7 +55,11 @@ kill -0 "$qemu_pid"
 printf 'screendump %s\n' "$output/screenshot.ppm" \
 	| socat -T 10 - "UNIX-CONNECT:$monitor" >> "$output/monitor.log"
 test -s "$output/screenshot.ppm"
-if [ "${OSTEN_TRANSFER_TESTS:-0}" = 1 ]; then
+if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ]; then
+	python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-open
+	test -s "$output/resedit-file-panel.ppm"
+	test -s "$output/resedit-browser.ppm"
+elif [ "${OSTEN_TRANSFER_TESTS:-0}" = 1 ]; then
 	python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output"
 	test -s "$output/context-menu.ppm"
 	test -s "$output/transfer-tests.ppm"
