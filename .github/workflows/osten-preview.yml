@@ -151,7 +151,16 @@ jobs:
       # independent. Both use the same preview image in snapshot mode.
       - name: Launch Resource Editor in the preview VM
         run: |
-          OSTEN_VERIFY_RESEDIT=1 bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-resedit
+          if ! OSTEN_VERIFY_RESEDIT=1 bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-resedit; then
+            stage=$(cat preview-resedit/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-resedit/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=ResEdit VM smoke::%s\n' "$detail"
+            exit 1
+          fi
 
       - name: Save preview boot evidence
         if: always()

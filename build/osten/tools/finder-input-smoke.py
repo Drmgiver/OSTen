@@ -80,38 +80,80 @@ def screenshot(name):
     command('screendump', {'filename': str(output / f'{name}.ppm')})
 
 
-def locate_text(image_path, target, min_top=60):
-    image = Image.open(image_path).convert('RGB')
-    scaled = image.resize((image.width * 3, image.height * 3),
-        Image.Resampling.NEAREST)
+def recognize(image_path, layout='11', tsv=False):
+    with Image.open(image_path) as source:
+        image = source.convert('RGB')
+        scaled = image.resize((image.width * 3, image.height * 3),
+            Image.Resampling.NEAREST)
     data = io.BytesIO()
     scaled.save(data, format='PNG')
-    result = subprocess.run(
-        ['tesseract', 'stdin', 'stdout', '--psm', '11', 'tsv'],
-        input=data.getvalue(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        check=True)
-    rows = csv.DictReader(io.StringIO(result.stdout.decode()), delimiter='\t')
-    target = ''.join(character for character in target.lower()
+    args = ['tesseract', 'stdin', 'stdout', '--psm', layout]
+    if tsv:
+        args.append('tsv')
+    result = subprocess.run(args, input=data.getvalue(),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=20)
+    return result.stdout.decode()
+
+
+def normalized(text):
+    return ''.join(character for character in text.lower()
         if character.isalnum())
+
+
+def locate_text(image_path, target, min_top=60, exact=False):
+    rows = csv.DictReader(io.StringIO(recognize(image_path, tsv=True)),
+        delimiter='\t')
+    words = [row for row in rows if row['text'].strip()]
+    target = normalized(target)
+    lines = {}
+    for word in words:
+        group = tuple(word[key] for key in
+            ('page_num', 'block_num', 'par_num', 'line_num'))
+        lines.setdefault(group, []).append(word)
     matches = []
-    for row in rows:
-        text = ''.join(character for character in row['text'].lower()
-            if character.isalnum())
-        if target not in text:
-            continue
-        top = int(row['top']) / 3
-        if top < min_top:
-            continue
-        confidence = float(row['conf'])
-        x = (int(row['left']) + int(row['width']) / 2) / 3
-        y = (int(row['top']) + int(row['height']) / 2) / 3
-        matches.append((top, confidence, x, y))
+    for line in lines.values():
+        for start, first in enumerate(line):
+            top = int(first['top']) / 3
+            if top < min_top:
+                continue
+            text = ''
+            for word in line[start:]:
+                text += normalized(word['text'])
+                if text == target or (not exact and target in text):
+                    confidence = float(first['conf'])
+                    # Click the first on-screen word, not whitespace between.
+                    x = (int(first['left']) + int(first['width']) / 2) / 3
+                    y = (int(first['top']) + int(first['height']) / 2) / 3
+                    matches.append((top, confidence, x, y))
+                    break
+                if exact and not target.startswith(text):
+                    break
+                if not exact:
+                    break
     if not matches:
-        raise RuntimeError(f'Could not find "{target}" in {image_path}')
+        raise RuntimeError(f'Could not find "{target}" in {image_path.name}')
     # A file or folder label is lower in the window than menu and title text.
     _, _, x, y = max(matches, key=lambda item: (item[0], item[1]))
     return round(x), round(y)
 
+
+def resedit_stage(stage):
+    # The workflow surfaces this file even if screenshot download is unavailable.
+    (output / 'resedit-stage.txt').write_text(stage + '\n')
+    print(f'ResEdit smoke: {stage}', flush=True)
+
+
+def wait_for_screen(name, predicate, attempts=6):
+    image = output / f'{name}.ppm'
+    for _ in range(attempts):
+        screenshot(name)
+        recognized = recognize(image)
+        (output / f'{name}.txt').write_text(recognized)
+        if predicate(recognized):
+            return image
+        time.sleep(2)
+    excerpt = ' '.join(recognized.split())[:230]
+    raise RuntimeError(f'Unexpected {name} screen; OCR: {excerpt or "(empty)"}')
 
 def open_folder_named(name, source_image):
     x, y = locate_text(source_image, name)
@@ -127,28 +169,40 @@ if mode == '--open-only':
     connection.close()
     raise SystemExit(0)
 if mode == '--resedit-open':
-    open_folder_named('Applications', output / 'finder.ppm')
-    screenshot('resedit-applications')
-    open_folder_named('Resource', output / 'resedit-applications.ppm')
-    screenshot('resedit-file-panel')
-    key('esc')
-    screenshot('resedit-browser')
-    # The application launches the native Open chooser first. Leaving it
-    # must expose ResEdit's own resource-type browser, not a Finder window.
-    with Image.open(output / 'resedit-browser.ppm') as image:
-        image = image.convert('RGB')
-        scaled = image.resize((image.width * 3, image.height * 3),
-            Image.Resampling.NEAREST)
-        png = io.BytesIO()
-        scaled.save(png, format='PNG')
-    result = subprocess.run(
-        ['tesseract', 'stdin', 'stdout', '--psm', '11'],
-        input=png.getvalue(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        check=True)
-    text = ''.join(ch for ch in result.stdout.decode().lower() if ch.isalnum())
-    if 'reseditresourcetypes' not in text:
-        raise RuntimeError('ResEdit resource type browser title was not visible')
-    connection.close()
+    try:
+        resedit_stage('locate Applications on the boot volume')
+        open_folder_named('Applications', output / 'finder.ppm')
+        resedit_stage('find Resource Editor in Applications')
+        apps = wait_for_screen('resedit-applications',
+            lambda content: 'resourceeditor' in normalized(content))
+        # Finder's tested Command-O route is less dependent on click cadence.
+        try:
+            x, y = locate_text(apps, 'Resource Editor', exact=True)
+        except RuntimeError:
+            # Icon labels can wrap and OCR may put each word on its own line.
+            # The full on-screen name was already verified above.
+            x, y = locate_text(apps, 'Resource', exact=True)
+        click(x, y)
+        key('alt-o')
+        resedit_stage('wait for the native Open chooser')
+        chooser = wait_for_screen('resedit-file-panel',
+            lambda content: all(word in normalized(content)
+                for word in ('open', 'cancel')))
+        resedit_stage('dismiss the native Open chooser')
+        cancel_x, cancel_y = locate_text(chooser, 'Cancel', exact=True)
+        click(cancel_x, cancel_y)
+        resedit_stage('verify the no-file Resource Types browser')
+        wait_for_screen('resedit-browser', lambda content:
+            ('reseditresourcetypes' in normalized(content)
+                or 'nofileopened' in normalized(content))
+            and 'cancel' not in normalized(content))
+        resedit_stage('chooser and Resource Types browser verified')
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        reason = ' '.join(str(error).split())[:350]
+        (output / 'resedit-error.txt').write_text(reason + '\n')
+        raise
+    finally:
+        connection.close()
     raise SystemExit(0)
 if mode != 'test':
     raise RuntimeError(f'Unknown smoke mode: {mode}')
