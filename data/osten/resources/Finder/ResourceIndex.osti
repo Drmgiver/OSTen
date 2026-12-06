@@ -37,6 +37,14 @@ OSTEN-RESOURCE-INDEX/1
 0xe7091a4e|DLOG|dialog.system_folder_access.unlock_message|dialog.system_folder_access.unlock_message|0|0
 0x80a86a69|DLOG|dialog.system_folder_access.lock_message|dialog.system_folder_access.lock_message|0|0
 0x1d3ee7f4|WLAY|layout.list.header_height|layout.list.header_height|0|0
+0x0ace1bc9|WLAY|layout.list.header_label_inset|layout.list.header_label_inset|0|0
+0xb474e1eb|WLAY|layout.list.header_label_baseline|layout.list.header_label_baseline|0|0
+0x838ba46e|WLAY|layout.list.header_divider_inset|layout.list.header_divider_inset|0|0
+0xba651d79|WLAY|layout.list.header_sort_inset|layout.list.header_sort_inset|0|0
+0xf7d11742|WLAY|layout.list.header_sort_half_width|layout.list.header_sort_half_width|0|0
+0x699d9ca7|WLAY|layout.list.header_sort_height|layout.list.header_sort_height|0|0
+0xb7c68b4a|WLAY|layout.list.header_sort_y_ascending|layout.list.header_sort_y_ascending|0|0
+0x4196bd42|WLAY|layout.list.header_sort_y_descending|layout.list.header_sort_y_descending|0|0
 0xf91afdad|WLAY|layout.list.row_height|layout.list.row_height|0|0
 0xf6698b28|WLAY|layout.icons.cell_width|layout.icons.cell_width|0|0
 0x8b9149bf|WLAY|layout.icons.cell_height|layout.icons.cell_height|0|0

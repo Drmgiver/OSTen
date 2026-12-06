@@ -507,3 +507,12 @@ icon or dialog, a System clock or notification, and ResEdit's own window
 or alert. Include a locked System Folder refusal, an Owner-unlocked
 save, and a clean default-image check. Record the image SHA, test steps
 and screenshots. Do not substitute index/boot CI for this interaction.
+
+### Finder list header and guest launch verification
+
+Finder's list-header text inset and baseline, column divider inset, and sort
+mark dimensions and positions are indexed layout resources. Existing defaults
+retain the stock appearance. The guest ResEdit launch check uses Finder's
+native View > as List command to avoid OCR on wrapped icon labels; it verifies
+the selected Resource Editor row before invoking Open. Launch verification is
+still separate from saving, reopening, and relaunching edited resources.

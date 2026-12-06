@@ -42,6 +42,14 @@ dialog.system_folder_access.lock_message=System Folder changes are currently unl
 
 # Finder appearance and geometry
 layout.list.header_height=24
+layout.list.header_label_inset=6
+layout.list.header_label_baseline=16
+layout.list.header_divider_inset=2
+layout.list.header_sort_inset=7
+layout.list.header_sort_half_width=3
+layout.list.header_sort_height=4
+layout.list.header_sort_y_ascending=7
+layout.list.header_sort_y_descending=12
 layout.list.row_height=23
 layout.icons.cell_width=94
 layout.icons.cell_height=86

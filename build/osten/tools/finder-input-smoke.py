@@ -100,7 +100,7 @@ def normalized(text):
         if character.isalnum())
 
 
-def locate_text(image_path, target, min_top=60, exact=False):
+def locate_text(image_path, target, min_top=60, exact=False, max_top=None):
     rows = csv.DictReader(io.StringIO(recognize(image_path, tsv=True)),
         delimiter='\t')
     words = [row for row in rows if row['text'].strip()]
@@ -114,7 +114,7 @@ def locate_text(image_path, target, min_top=60, exact=False):
     for line in lines.values():
         for start, first in enumerate(line):
             top = int(first['top']) / 3
-            if top < min_top:
+            if top < min_top or (max_top is not None and top >= max_top):
                 continue
             text = ''
             for word in line[start:]:
@@ -155,6 +155,7 @@ def wait_for_screen(name, predicate, attempts=6):
     excerpt = ' '.join(recognized.split())[:230]
     raise RuntimeError(f'Unexpected {name} screen; OCR: {excerpt or "(empty)"}')
 
+
 def open_folder_named(name, source_image):
     x, y = locate_text(source_image, name)
     double_click(x, y)
@@ -172,17 +173,43 @@ if mode == '--resedit-open':
     try:
         resedit_stage('locate Applications on the boot volume')
         open_folder_named('Applications', output / 'finder.ppm')
-        resedit_stage('find Resource Editor in Applications')
-        apps = wait_for_screen('resedit-applications',
-            lambda content: 'resourceeditor' in normalized(content))
-        # Finder's tested Command-O route is less dependent on click cadence.
+        resedit_stage('open the active Finder View menu')
+        applications = wait_for_screen('resedit-applications',
+            lambda content: 'applications' in normalized(content))
+        view_x, view_y = locate_text(applications, 'View', min_top=0,
+            max_top=35, exact=True)
+        click(view_x, view_y)
+
+        resedit_stage('switch Applications to List view')
+        menu = wait_for_screen('resedit-view-menu', lambda content:
+            'aslist' in normalized(content))
         try:
-            x, y = locate_text(apps, 'Resource Editor', exact=True)
+            list_x, list_y = locate_text(menu, 'as List', min_top=18,
+                max_top=160, exact=True)
         except RuntimeError:
-            # Icon labels can wrap and OCR may put each word on its own line.
-            # The full on-screen name was already verified above.
-            x, y = locate_text(apps, 'Resource', exact=True)
+            # OCR may split the menu item's two words into separate regions.
+            # The opened menu's full item text was checked above.
+            list_x, list_y = locate_text(menu, 'List', min_top=18,
+                max_top=160, exact=True)
+        click(list_x, list_y)
+        resedit_stage('verify Finder list headers and locate Resource Editor')
+        apps = wait_for_screen('resedit-applications-list', lambda content:
+            'name' in normalized(content) and (
+                'datemodified' in normalized(content)
+                or 'sizekind' in normalized(content)))
+        # Unlike the two-line icon label, this row has the full title on
+        # one baseline. Never open a partial label such as "Editor".
+        x, y = locate_text(apps, 'Resource Editor', exact=True)
         click(x, y)
+        screenshot('resedit-selected')
+        with Image.open(output / 'resedit-selected.ppm') as selected:
+            row = selected.convert('RGB').crop(
+                (max(0, x - 10), max(0, y - 6),
+                 min(width, x + 42), min(height, y + 7)))
+            blue = sum(red <= 10 and green <= 10 and 100 <= b <= 150
+                for red, green, b in row.getdata())
+        if blue < 60:
+            raise RuntimeError('Resource Editor did not become the selected list row')
         key('alt-o')
         resedit_stage('wait for the native Open chooser')
         chooser = wait_for_screen('resedit-file-panel',

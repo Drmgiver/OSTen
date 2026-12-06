@@ -1142,23 +1142,42 @@ private:
             OSTenFinderResources().String("label.list.size", "Size"),
             OSTenFinderResources().String("label.list.kind", "Kind")
         };
+        const float labelInset = OSTenFinderResources().Number(
+            "layout.list.header_label_inset", 6, 0, 18);
+        const float labelBaseline = OSTenFinderResources().Number(
+            "layout.list.header_label_baseline", 16, 1, header.bottom);
+        const float dividerInset = OSTenFinderResources().Number(
+            "layout.list.header_divider_inset", 2, 0, header.bottom / 2);
+        const float sortInset = OSTenFinderResources().Number(
+            "layout.list.header_sort_inset", 7, 0, 18);
+        const float sortHalfWidth = OSTenFinderResources().Number(
+            "layout.list.header_sort_half_width", 3, 1, 9);
+        const float sortHeight = OSTenFinderResources().Number(
+            "layout.list.header_sort_height", 4, 1, header.bottom);
+        const float sortY = fListSortAscending
+            ? OSTenFinderResources().Number(
+                "layout.list.header_sort_y_ascending", 7, 0, header.bottom)
+            : OSTenFinderResources().Number(
+                "layout.list.header_sort_y_descending", 12, 0, header.bottom);
 		for (int32 column = 0; column < 4; column++) {
 			float left = _ListBoundary(column);
 			float right = _ListBoundary(column + 1);
 			if (column > 0) {
 				SetHighColor(OSTenFinderResources().Color("color.list_header.highcolor.03", rgb_color{124, 124, 124, 255}));
-				StrokeLine(BPoint(left, 2), BPoint(left, header.bottom - 2));
+				StrokeLine(BPoint(left, dividerInset),
+                    BPoint(left, header.bottom - dividerInset));
 			}
 			BString label(names[column]);
-			TruncateString(&label, B_TRUNCATE_END, right - left - 12);
+			TruncateString(&label, B_TRUNCATE_END,
+                std::max(0.0f, right - left - 2 * labelInset));
 			SetHighColor(OSTenFinderResources().Color("color.list_header.highcolor.04", rgb_color{28, 28, 28, 255}));
-			DrawString(label.String(), BPoint(left + 6, 16));
+			DrawString(label.String(), BPoint(left + labelInset, labelBaseline));
 			if (fListSortColumn == column) {
 				SetHighColor(OSTenFinderResources().Color("color.list_header.highcolor.05", rgb_color{70, 70, 70, 255}));
-				float x = right - 7;
-				float y = fListSortAscending ? 7 : 12;
-				FillTriangle(BPoint(x - 3, y + 4),
-					BPoint(x + 3, y + 4), BPoint(x, y));
+				const float x = right - sortInset;
+                const float tipBase = std::min(header.bottom, sortY + sortHeight);
+                FillTriangle(BPoint(x - sortHalfWidth, tipBase),
+                    BPoint(x + sortHalfWidth, tipBase), BPoint(x, sortY));
 			}
 		}
 	}
