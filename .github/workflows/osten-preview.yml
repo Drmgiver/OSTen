@@ -102,14 +102,32 @@ jobs:
 
       - name: Build preview image
         run: |
+          set -o pipefail
           cd generated.x86_64
-          PATH="$(realpath ../build/osten/tools):$(realpath ../../host-tools/bin):$PATH" \
-            jam -q -j4 -sHAIKU_REVISION=osten-preview-e5a43367 -sOSTEN_TRANSFER_TESTS=1 -sOSTEN_MEMOCHIP_TEST=1 @nightly-osten-raw
+          if ! PATH="$(realpath ../build/osten/tools):$(realpath ../../host-tools/bin):$PATH" \
+            jam -q -j4 -sHAIKU_REVISION=osten-preview-e5a43367 -sOSTEN_TRANSFER_TESTS=1 -sOSTEN_MEMOCHIP_TEST=1 @nightly-osten-raw 2>&1 | tee preview-jam.log; then
+            detail=$(grep -m1 -Ei 'fatal error:|error:|undefined reference|No rule to make' preview-jam.log || true)
+            detail=${detail:-Jam failed; see the preview build diagnostics artifact}
+            detail=${detail//%/%25}
+            detail=${detail//$'\r'/%0D}
+            detail=${detail//$'\n'/%0A}
+            printf '::error title=OSTen image build::%s\n' "$detail"
+            exit 1
+          fi
           test -s osten-preview.image
           sha256sum osten-preview.image
           printf 'OSTen=%s\nbuildtools=%s\nprofile=nightly-osten-raw\ntransfer-tests=1\nmemochip-test=1\n' \
             "$GITHUB_SHA" "$(git -C ../../buildtools rev-parse HEAD)" \
             > build-manifest.txt
+
+      - name: Save preview build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: osten-preview-build-diagnostics-${{ github.sha }}
+          path: generated.x86_64/preview-jam.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Save preview image
         uses: actions/upload-artifact@v6
