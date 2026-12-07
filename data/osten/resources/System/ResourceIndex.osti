@@ -295,3 +295,17 @@ OSTEN-RESOURCE-INDEX/1
 0x976c4ea9|NUMB|strip.divider.highlight_offset|strip.divider.highlight_offset|0|0
 0x6b91ca67|NUMB|layout.control_strip.left_inset|layout.control_strip.left_inset|0|0
 0xa762b67d|NUMB|layout.control_strip.bottom_reference|layout.control_strip.bottom_reference|0|0
+0x5bcfa115|TEXT|switcher.label.finder|switcher.label.finder|0|0
+0x7a361f87|TEXT|switcher.label.unnamed|switcher.label.unnamed|0|0
+0x155926a9|NUMB|switcher.row.label_inset|switcher.row.label_inset|0|0
+0x8dc50d3d|NUMB|switcher.row.min_height|switcher.row.min_height|0|0
+0x6cbd6f54|WLAY|switcher.row.icon_frame|switcher.row.icon_frame|0|0
+0xb88ffa0b|WLAY|switcher.row.fallback_frame|switcher.row.fallback_frame|0|0
+0x7f04e878|WLAY|switcher.divider.start|switcher.divider.start|0|0
+0x36b379e9|WLAY|switcher.divider.end|switcher.divider.end|0|0
+0x88553dc5|WLAY|switcher.fallback_frame|switcher.fallback_frame|0|0
+0x7b653ee8|WLAY|switcher.fallback_line.start|switcher.fallback_line.start|0|0
+0x9184ee99|WLAY|switcher.fallback_line.end|switcher.fallback_line.end|0|0
+0x8a8843c5|WLAY|switcher.arrow.left|switcher.arrow.left|0|0
+0xac2d6cb1|WLAY|switcher.arrow.tip|switcher.arrow.tip|0|0
+0x71a9bb1e|WLAY|switcher.arrow.right|switcher.arrow.right|0|0

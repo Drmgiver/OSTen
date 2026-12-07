@@ -46,6 +46,7 @@ jobs:
       - name: Validate native resource catalogs (before expensive build)
         run: |
           python3 build/osten/tools/validate-native-resources.py
+          python3 build/osten/tools/finder-input-smoke.py --test-resedit-recognition
           g++ -std=c++17 -Wall -Wextra -Werror -Isrc/apps/osten \
             src/apps/osten/tests/ResourceIndexHostTest.cpp \
             -o /tmp/osten-resource-index-smoke

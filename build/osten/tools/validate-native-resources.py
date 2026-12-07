@@ -441,6 +441,36 @@ def validate_layout_canvas_defaults() -> None:
     print("ResourceEditor: 15 indexed Layout Canvas defaults checked")
 
 
+def validate_switcher_defaults() -> None:
+    values = parse_manifest(BASE / "System" / "Interface.ostr")
+    index = parse_index(BASE / "System" / "ResourceIndex.osti")
+    source = (ROOT / "src/apps/osten/system/SystemExtras.cpp").read_text(
+        encoding="utf-8")
+    fields = (
+        ("TEXT", "label.finder", "Finder"), ("TEXT", "label.unnamed", "Application"),
+        ("NUMB", "row.label_inset", "24"), ("NUMB", "row.min_height", "18"),
+        ("WLAY", "row.icon_frame", "1,0,17,16"),
+        ("WLAY", "row.fallback_frame", "2,2,15,14"),
+        ("WLAY", "divider.start", "0,5"), ("WLAY", "divider.end", "0,21"),
+        ("WLAY", "fallback_frame", "6,4,23,20"),
+        ("WLAY", "fallback_line.start", "7,8"),
+        ("WLAY", "fallback_line.end", "22,8"),
+        ("WLAY", "arrow.left", "29,11"), ("WLAY", "arrow.tip", "33,15"),
+        ("WLAY", "arrow.right", "37,11"),
+    )
+    for kind, relative, default in fields:
+        key = "switcher." + relative
+        check(key in index and index[key][1] == kind,
+              f"System switcher: missing {kind} index binding {key}")
+        check(values.get(key) == default,
+              f"System switcher: changed shipped default for {key}")
+    check('apps[i].name == "Finder"' not in source and
+          source.count("apps[i].finder") == 2,
+          "System switcher: icon lookup must not use an editable caption")
+    print("System: 14 indexed switcher defaults and caption-independent icon checked")
+
+
+
 def main() -> int:
     validate_osten_classic_decorator()
     for app in APPS:
@@ -473,6 +503,7 @@ def main() -> int:
         "open", "refresh", "quit",
     })
     validate_strip_order()
+    validate_switcher_defaults()
     if errors:
         print("\nFAILED", file=sys.stderr)
         for error in errors:

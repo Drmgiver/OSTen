@@ -38,6 +38,7 @@ struct AppChoice {
     BString name;
     team_id team;
     bool active;
+    bool finder;
 };
 // Bitmap uses BGRA byte order; palette entries are 0xRRGGBBAA.
 // Keep a distinct copy for each menu item so ownership is unambiguous.
@@ -130,10 +131,13 @@ protected:
     void GetContentSize(float* width, float* height) override
     {
         BMenuItem::GetContentSize(width, height);
+        const OSTenResourceCatalog& ui = OSTenSystemResources();
         if (width != NULL)
-            *width += 24;
-        if (height != NULL && *height < 18)
-            *height = 18;
+            *width += ui.Number("switcher.row.label_inset", 24, 0, 512);
+        if (height != NULL) {
+            *height = std::max(*height,
+                ui.Number("switcher.row.min_height", 18, 1, 512));
+        }
     }
 
     void DrawContent() override
@@ -141,25 +145,30 @@ protected:
         BMenu* menu = Menu();
         if (menu == NULL)
             return;
+        const OSTenResourceCatalog& ui = OSTenSystemResources();
         BPoint where = ContentLocation();
         if (fIcon != NULL) {
             menu->SetDrawingMode(B_OP_ALPHA);
             menu->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-            menu->DrawBitmap(fIcon, fIcon->Bounds(),
-                BRect(where.x + 1, where.y,
-                    where.x + 17, where.y + 16));
+            BRect icon = ui.Rect("switcher.row.icon_frame",
+                BRect(1, 0, 17, 16));
+            icon.OffsetBy(where.x, where.y);
+            menu->DrawBitmap(fIcon, fIcon->Bounds(), icon);
         } else {
             // Neutral fallback for apps without registered artwork.
             menu->SetDrawingMode(B_OP_COPY);
-            menu->StrokeRect(BRect(where.x + 2, where.y + 2,
-                where.x + 15, where.y + 14));
+            BRect fallback = ui.Rect("switcher.row.fallback_frame",
+                BRect(2, 2, 15, 14));
+            fallback.OffsetBy(where.x, where.y);
+            menu->StrokeRect(fallback);
         }
         menu->SetDrawingMode(B_OP_OVER);
         BFont font;
         menu->GetFont(&font);
         font_height metrics;
         font.GetHeight(&metrics);
-        menu->DrawString(Label(), BPoint(where.x + 24,
+        const float inset = ui.Number("switcher.row.label_inset", 24, 0, 512);
+        menu->DrawString(Label(), BPoint(where.x + inset,
             where.y + metrics.ascent));
     }
 
@@ -189,12 +198,16 @@ GetApplications()
         AppChoice choice;
         choice.team = id;
         choice.active = id == active;
-        if (strcmp(info.signature, "application/x-vnd.OSTen-Finder") == 0)
-            choice.name = "Finder";
+        choice.finder = strcmp(info.signature,
+            "application/x-vnd.OSTen-Finder") == 0;
+        if (choice.finder)
+            choice.name = OSTenSystemResources().String(
+                "switcher.label.finder", "Finder");
         else if (info.ref.name != NULL && *info.ref.name != '\0')
             choice.name = info.ref.name;
         else
-            choice.name = "Application";
+            choice.name = OSTenSystemResources().String(
+                "switcher.label.unnamed", "Application");
         apps.push_back(choice);
     }
     std::sort(apps.begin(), apps.end(),
@@ -226,10 +239,12 @@ public:
     void Draw(BRect update) override
     {
         _UpdateActiveIcon();
+        const OSTenResourceCatalog& ui = OSTenSystemResources();
         SetHighColor(ui_color(B_MENU_BACKGROUND_COLOR));
         FillRect(Bounds());
         SetHighColor(OSTenSystemResources().Color("color.system_switcher.1", rgb_color{120, 120, 120, 255}));
-        StrokeLine(BPoint(0, 5), BPoint(0, 21));
+        StrokeLine(ui.Point("switcher.divider.start", BPoint(0, 5)),
+            ui.Point("switcher.divider.end", BPoint(0, 21)));
 
         if (fIcon != NULL) {
             SetDrawingMode(B_OP_ALPHA);
@@ -240,14 +255,16 @@ public:
         } else {
             // An unregistered third-party app still gets a selectable icon.
             SetHighColor(OSTenSystemResources().Color("color.system_switcher.2", rgb_color{85, 85, 85, 255}));
-            StrokeRect(BRect(6, 4, 23, 20));
-            StrokeLine(BPoint(7, 8), BPoint(22, 8));
+            StrokeRect(ui.Rect("switcher.fallback_frame", BRect(6, 4, 23, 20)));
+            StrokeLine(ui.Point("switcher.fallback_line.start", BPoint(7, 8)),
+                ui.Point("switcher.fallback_line.end", BPoint(22, 8)));
         }
 
         // Small drop arrow, no text label beside the icon.
         SetHighColor(OSTenSystemResources().Color("color.system_switcher.3", rgb_color{50, 50, 50, 255}));
-        StrokeLine(BPoint(29, 11), BPoint(33, 15));
-        StrokeLine(BPoint(33, 15), BPoint(37, 11));
+        const BPoint tip = ui.Point("switcher.arrow.tip", BPoint(33, 15));
+        StrokeLine(ui.Point("switcher.arrow.left", BPoint(29, 11)), tip);
+        StrokeLine(tip, ui.Point("switcher.arrow.right", BPoint(37, 11)));
     }
 
     void MouseDown(BPoint where) override
@@ -268,7 +285,7 @@ public:
             BMessage* action = new BMessage(kOSTenActivateApplication);
             action->AddInt32("team", apps[i].team);
             BBitmap* icon = IconForApplication(apps[i].team,
-                apps[i].name == "Finder");
+                apps[i].finder);
             BMenuItem* item = new AppIconMenuItem(
                 apps[i].name.String(), action, icon);
             item->SetMarked(apps[i].active);
@@ -294,7 +311,7 @@ private:
             // Cache while the same app is active. The menu bar receives
             // a short periodic repaint, not a fresh icon read every tick.
             BBitmap* icon = IconForApplication(apps[i].team,
-                apps[i].name == "Finder");
+                apps[i].finder);
             delete fIcon;
             fIcon = icon;
             fLastTeam = apps[i].team;
@@ -377,7 +394,8 @@ public:
         SetHighColor(ui_color(B_MENU_BACKGROUND_COLOR));
         FillRect(Bounds());
         SetHighColor(OSTenSystemResources().Color("color.system_notices.1", rgb_color{120, 120, 120, 255}));
-        StrokeLine(BPoint(0, 5), BPoint(0, 21));
+        StrokeLine(ui.Point("switcher.divider.start", BPoint(0, 5)),
+            ui.Point("switcher.divider.end", BPoint(0, 21)));
         SetHighColor(OSTenSystemResources().Color("color.system_notices.2", rgb_color{24, 24, 24, 255}));
         BFont font = OSTenSystemResources().Font(
             "font.system_notices", be_plain_font);

@@ -328,3 +328,19 @@ strip.divider.vertical_inset=4
 strip.divider.highlight_offset=1
 layout.control_strip.left_inset=5
 layout.control_strip.bottom_reference=20
+
+# Application switcher labels and native drawing geometry
+switcher.label.finder=Finder
+switcher.label.unnamed=Application
+switcher.row.label_inset=24
+switcher.row.min_height=18
+switcher.row.icon_frame=1,0,17,16
+switcher.row.fallback_frame=2,2,15,14
+switcher.divider.start=0,5
+switcher.divider.end=0,21
+switcher.fallback_frame=6,4,23,20
+switcher.fallback_line.start=7,8
+switcher.fallback_line.end=22,8
+switcher.arrow.left=29,11
+switcher.arrow.tip=33,15
+switcher.arrow.right=37,11

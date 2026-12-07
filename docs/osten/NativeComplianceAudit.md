@@ -516,3 +516,17 @@ retain the stock appearance. The guest ResEdit launch check uses Finder's
 native View > as List command to avoid OCR on wrapped icon labels; it verifies
 the selected Resource Editor row before invoking Open. Launch verification is
 still separate from saving, reopening, and relaunching edited resources.
+
+### System application-switcher resources and chooser-transition test
+
+System's switcher exposes its built-in Finder and unnamed-app captions, menu
+row measurements, icon/fallback frames, divider, and disclosure arrow as
+indexed text, number, and layout resources. Finder identity is determined by
+application signature, not the editable caption. Factory values retain the
+existing appearance; the label inset controls both sizing and drawing.
+
+The guest launch smoke recognizes the native Open title with file-list
+evidence, dismisses it using the system Escape shortcut, and requires the
+chooser title to disappear while the Resource Types browser is visible.
+The OCR regression is checked using actual launch output. This verifies only
+the chooser-to-browser transition; it does not verify a resource write.

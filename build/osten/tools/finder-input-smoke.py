@@ -9,6 +9,44 @@ import socket
 import subprocess
 import sys
 import time
+
+def normalized(text):
+    return ''.join(character for character in text.lower()
+        if character.isalnum())
+
+
+def resedit_chooser(content):
+    text = normalized(content)
+    return ('resourceeditoropen' in text and 'name' in text
+        and ('size' in text or 'modified' in text))
+
+
+def resedit_browser(content):
+    text = normalized(content)
+    return ('resourceeditoropen' not in text
+        and ('reseditresourcetypes' in text or 'nofileopened' in text))
+
+
+def test_resedit_recognition():
+    # OCR captured after actual launch in preview run 47685512325.
+    chooser = ("OSTen +] Applications a Name 2 | Date Modified "
+        "= Resource Editor: Open = =H OSTen Ht Resavece Editor "
+        "12/06/2026 o Name Sie Modified _packages Applications data")
+    browser = "OSTen ResEdit — Resource Types\nNo file opened"
+    assert resedit_chooser(chooser) and not resedit_browser(chooser)
+    assert resedit_browser(browser) and not resedit_chooser(browser)
+    assert not resedit_chooser("Applications Name Date Modified Resource Editor")
+    assert not resedit_chooser("Resource Editor: Open")
+    assert not resedit_browser(chooser + " " + browser)
+    assert not resedit_browser("Finder Open Cancel")
+    print("ResEdit screen-recognition fixtures passed")
+
+
+if sys.argv[1:] == ['--test-resedit-recognition']:
+    test_resedit_recognition()
+    raise SystemExit(0)
+
+
 from PIL import Image
 
 monitor, output = sys.argv[1:3]
@@ -93,11 +131,6 @@ def recognize(image_path, layout='11', tsv=False):
     result = subprocess.run(args, input=data.getvalue(),
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=20)
     return result.stdout.decode()
-
-
-def normalized(text):
-    return ''.join(character for character in text.lower()
-        if character.isalnum())
 
 
 def locate_text(image_path, target, min_top=60, exact=False, max_top=None):
@@ -212,17 +245,13 @@ if mode == '--resedit-open':
             raise RuntimeError('Resource Editor did not become the selected list row')
         key('alt-o')
         resedit_stage('wait for the native Open chooser')
-        chooser = wait_for_screen('resedit-file-panel',
-            lambda content: all(word in normalized(content)
-                for word in ('open', 'cancel')))
-        resedit_stage('dismiss the native Open chooser')
-        cancel_x, cancel_y = locate_text(chooser, 'Cancel', exact=True)
-        click(cancel_x, cancel_y)
+        wait_for_screen('resedit-file-panel', resedit_chooser)
+        resedit_stage('dismiss the native Open chooser with Escape')
+        # The native BFilePanel handles Escape as Cancel. Its Cancel label
+        # isn't always recognized by Tesseract and isn't needed here.
+        key('esc')
         resedit_stage('verify the no-file Resource Types browser')
-        wait_for_screen('resedit-browser', lambda content:
-            ('reseditresourcetypes' in normalized(content)
-                or 'nofileopened' in normalized(content))
-            and 'cancel' not in normalized(content))
+        wait_for_screen('resedit-browser', resedit_browser)
         resedit_stage('chooser and Resource Types browser verified')
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         reason = ' '.join(str(error).split())[:350]
