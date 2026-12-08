@@ -23,8 +23,23 @@ def resedit_chooser(content):
 
 def resedit_browser(content):
     text = normalized(content)
+    return ('resourceeditoropen' not in text and (
+        'reseditresourcetypes' in text or 'nofileopened' in text
+        or ('ostenreseditresourcet' in text
+            and 'doubleclickaresourcetypetobrowseitscontents' in text)))
+
+
+def finder_catalog(content):
+    text = normalized(content)
     return ('resourceeditoropen' not in text
-        and ('reseditresourcetypes' in text or 'nofileopened' in text))
+        and 'finderresourcetypes' in text
+        and 'doubleclickaresourcetypetobrowseitscontents' in text)
+
+
+def finder_text_entries(content):
+    text = normalized(content)
+    return ('textresources' in text
+        and 'doubleclickaresourcetoopenitseditor' in text)
 
 
 def test_resedit_recognition():
@@ -39,6 +54,15 @@ def test_resedit_recognition():
     assert not resedit_chooser("Resource Editor: Open")
     assert not resedit_browser(chooser + " " + browser)
     assert not resedit_browser("Finder Open Cancel")
+    truncated = ("JS =a i Of OSTen ResEdit — Resource T... © OSTen Ht "
+        "Double-click a resource type to browse its contents Es — Ti")
+    assert resedit_browser(truncated)
+    assert not resedit_browser(chooser + " " + truncated)
+    assert not resedit_browser("OSTen ResEdit — Resource T")
+    assert finder_catalog("Finder — Resource Types\nDouble-click a resource type to browse its contents")
+    assert not finder_catalog("Finder — Resource Types\nResource Editor: Open")
+    assert finder_text_entries("TEXT — Resources\nDouble-click a resource to open its editor")
+    assert not finder_text_entries("Finder — Resource Types")
     print("ResEdit screen-recognition fixtures passed")
 
 
@@ -118,9 +142,11 @@ def screenshot(name):
     command('screendump', {'filename': str(output / f'{name}.ppm')})
 
 
-def recognize(image_path, layout='11', tsv=False):
+def recognize(image_path, layout='11', tsv=False, box=None):
     with Image.open(image_path) as source:
         image = source.convert('RGB')
+        if box is not None:
+            image = image.crop(box)
         scaled = image.resize((image.width * 3, image.height * 3),
             Image.Resampling.NEAREST)
     data = io.BytesIO()
@@ -133,8 +159,10 @@ def recognize(image_path, layout='11', tsv=False):
     return result.stdout.decode()
 
 
-def locate_text(image_path, target, min_top=60, exact=False, max_top=None):
-    rows = csv.DictReader(io.StringIO(recognize(image_path, tsv=True)),
+def locate_text(image_path, target, min_top=60, exact=False, max_top=None,
+        box=None, layout='11'):
+    rows = csv.DictReader(io.StringIO(recognize(
+        image_path, layout=layout, tsv=True, box=box)),
         delimiter='\t')
     words = [row for row in rows if row['text'].strip()]
     target = normalized(target)
@@ -146,7 +174,7 @@ def locate_text(image_path, target, min_top=60, exact=False, max_top=None):
     matches = []
     for line in lines.values():
         for start, first in enumerate(line):
-            top = int(first['top']) / 3
+            top = int(first['top']) / 3 + (box[1] if box else 0)
             if top < min_top or (max_top is not None and top >= max_top):
                 continue
             text = ''
@@ -156,7 +184,8 @@ def locate_text(image_path, target, min_top=60, exact=False, max_top=None):
                     confidence = float(first['conf'])
                     # Click the first on-screen word, not whitespace between.
                     x = (int(first['left']) + int(first['width']) / 2) / 3
-                    y = (int(first['top']) + int(first['height']) / 2) / 3
+                    x += box[0] if box else 0
+                    y = top + int(first['height']) / 6
                     matches.append((top, confidence, x, y))
                     break
                 if exact and not target.startswith(text):
@@ -187,6 +216,15 @@ def wait_for_screen(name, predicate, attempts=6):
         time.sleep(2)
     excerpt = ' '.join(recognized.split())[:230]
     raise RuntimeError(f'Unexpected {name} screen; OCR: {excerpt or "(empty)"}')
+
+
+def chooser_row(image, name):
+    x, y = locate_text(image, 'Resource Editor: Open', exact=True)
+    # In the factory native panel, this bounds the Name column, excluding
+    # the background Finder window, size/date columns and Open button.
+    return locate_text(image, name, exact=True, box=(
+        max(0, x - 36), y + 85, min(width, x + 152), min(height, y + 220)))
+
 
 
 def open_folder_named(name, source_image):
@@ -251,8 +289,28 @@ if mode == '--resedit-open':
         # isn't always recognized by Tesseract and isn't needed here.
         key('esc')
         resedit_stage('verify the no-file Resource Types browser')
-        wait_for_screen('resedit-browser', resedit_browser)
-        resedit_stage('chooser and Resource Types browser verified')
+        browser = wait_for_screen('resedit-browser', resedit_browser)
+        resedit_stage('reopen native chooser using the Resource Types Open button')
+        # This is the shipped geometry. Require OCR confirmation within the
+        # actual button, not another "Open" on an obscured window.
+        open_x, open_y = locate_text(browser, 'Open', exact=True,
+            box=(103, 86, 206, 117), layout='7')
+        click(open_x, open_y)
+        chooser = wait_for_screen('resedit-reopened-panel', lambda content:
+            resedit_chooser(content) and 'systemfolder' in normalized(content))
+        resedit_stage('open System Folder in the native chooser')
+        double_click(*chooser_row(chooser, 'System Folder'))
+        system_folder = wait_for_screen('resedit-system-folder', lambda content:
+            resedit_chooser(content) and 'finder' in normalized(content)
+            and 'resources' in normalized(content))
+        resedit_stage('select installed Finder in the native chooser')
+        double_click(*chooser_row(system_folder, 'Finder'))
+        resedit_stage('verify Finder’s installed resource types')
+        types = wait_for_screen('resedit-finder-types', finder_catalog)
+        resedit_stage('open the installed Finder TEXT resource list')
+        double_click(*locate_text(types, 'TEXT', exact=True, min_top=150))
+        wait_for_screen('resedit-finder-text-entries', finder_text_entries)
+        resedit_stage('installed Finder catalog and TEXT entries verified')
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         reason = ' '.join(str(error).split())[:350]
         (output / 'resedit-error.txt').write_text(reason + '\n')

@@ -530,3 +530,12 @@ evidence, dismisses it using the system Escape shortcut, and requires the
 chooser title to disappear while the Resource Types browser is visible.
 The OCR regression is checked using actual launch output. This verifies only
 the chooser-to-browser transition; it does not verify a resource write.
+
+### Installed catalog guest smoke
+
+The preview now follows the verified Resource Types window through its own
+Open control, into the installed System Folder, and selects the installed
+Finder rather than a fixture file. It expects Finder's Resource Types window
+and opens the TEXT group. Each transition preserves its guest screenshot and
+OCR, including a distinct stage for an unsupported or missing catalog.
+This is a read-only guest test, not an edit/save/relaunch acceptance result.
