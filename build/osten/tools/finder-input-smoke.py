@@ -100,11 +100,15 @@ def command(name, arguments=None):
 command('qmp_capabilities')
 
 
-def click(x, y, button='left'):
+def move_pointer(x, y):
     command('input-send-event', {'events': [
         {'type': 'abs', 'data': {'axis': 'x', 'value': round(x * 32767 / (width - 1))}},
         {'type': 'abs', 'data': {'axis': 'y', 'value': round(y * 32767 / (height - 1))}},
     ]})
+
+
+def click(x, y, button='left'):
+    move_pointer(x, y)
     time.sleep(0.3)
     command('input-send-event', {'events': [
         {'type': 'btn', 'data': {'down': True, 'button': button}},
@@ -117,10 +121,8 @@ def click(x, y, button='left'):
 
 
 def double_click(x, y):
-    command('input-send-event', {'events': [
-        {'type': 'abs', 'data': {'axis': 'x', 'value': round(x * 32767 / (width - 1))}},
-        {'type': 'abs', 'data': {'axis': 'y', 'value': round(y * 32767 / (height - 1))}},
-    ]})
+    move_pointer(x, y)
+    time.sleep(0.3)
     for _ in range(2):
         command('input-send-event', {'events': [
             {'type': 'btn', 'data': {'down': True, 'button': 'left'}},
@@ -218,13 +220,35 @@ def wait_for_screen(name, predicate, attempts=6):
     raise RuntimeError(f'Unexpected {name} screen; OCR: {excerpt or "(empty)"}')
 
 
-def chooser_row(image, name):
+def locate_chooser_target(image, target, required):
     x, y = locate_text(image, 'Resource Editor: Open', exact=True)
-    # In the factory native panel, this bounds the Name column, excluding
-    # the background Finder window, size/date columns and Open button.
-    return locate_text(image, name, exact=True, box=(
-        max(0, x - 36), y + 85, min(width, x + 152), min(height, y + 220)))
+    # Verify and select exclusively within the foreground file list.
+    headers = recognize(image, layout='6', box=(
+        max(0, x - 36), y + 71, min(width, x + 330), min(height, y + 220)))
+    if 'name' not in normalized(headers) or 'modified' not in normalized(headers):
+        raise RuntimeError(f'Native file panel headers not found: {headers.strip()}')
+    rows = (max(0, x - 36), y + 85, min(width, x + 152), min(height, y + 220))
+    for label in required:
+        locate_text(image, label, exact=True, box=rows)
+    return locate_text(image, target, exact=True, box=rows)
 
+
+def wait_for_chooser_target(name, target, required=()):
+    # The Open button can be directly under the next window's title tab.
+    # Moving the cursor preserves focus and exposes the entire title.
+    move_pointer(width - 64, height // 2)
+    time.sleep(0.5)
+    image = output / f'{name}.ppm'
+    for _ in range(6):
+        screenshot(name)
+        try:
+            return locate_chooser_target(image, target, required)
+        except RuntimeError as error:
+            failure = str(error)
+            time.sleep(2)
+    recognized = recognize(image)
+    (output / f'{name}.txt').write_text(recognized)
+    raise RuntimeError(f'{failure}; OCR: {" ".join(recognized.split())[:210]}')
 
 
 def open_folder_named(name, source_image):
@@ -296,15 +320,14 @@ if mode == '--resedit-open':
         open_x, open_y = locate_text(browser, 'Open', exact=True,
             box=(103, 86, 206, 117), layout='7')
         click(open_x, open_y)
-        chooser = wait_for_screen('resedit-reopened-panel', lambda content:
-            resedit_chooser(content) and 'systemfolder' in normalized(content))
+        folder_xy = wait_for_chooser_target(
+            'resedit-reopened-panel', 'System Folder', ('Applications',))
         resedit_stage('open System Folder in the native chooser')
-        double_click(*chooser_row(chooser, 'System Folder'))
-        system_folder = wait_for_screen('resedit-system-folder', lambda content:
-            resedit_chooser(content) and 'finder' in normalized(content)
-            and 'resources' in normalized(content))
+        double_click(*folder_xy)
+        finder_xy = wait_for_chooser_target(
+            'resedit-system-folder', 'Finder', ('Resources',))
         resedit_stage('select installed Finder in the native chooser')
-        double_click(*chooser_row(system_folder, 'Finder'))
+        double_click(*finder_xy)
         resedit_stage('verify Finder’s installed resource types')
         types = wait_for_screen('resedit-finder-types', finder_catalog)
         resedit_stage('open the installed Finder TEXT resource list')
