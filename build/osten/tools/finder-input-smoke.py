@@ -208,7 +208,7 @@ def wait_for_screen(name, predicate, attempts=6):
     raise RuntimeError(f'Unexpected {name} screen; OCR: {excerpt or "(empty)"}')
 
 
-def locate_chooser_target(image, target, required):
+def chooser_geometry(image, directory=None):
     x, y = locate_text(image, 'Resource Editor: Open', exact=True)
     # The title anchors OSTen's native chooser chrome. Read its two
     # headings as separate lines so rules, icons, and dates cannot
@@ -224,13 +224,77 @@ def locate_chooser_target(image, target, required):
             f'Native file panel headings not found: {name.strip()!r}, '
             f'{modified.strip()!r}')
 
-    rows = area(-10, 86, 152, 218)
+    if directory is not None:
+        breadcrumb = recognize(image, layout='7', box=area(-9, 38, 83, 64))
+        if normalized(breadcrumb) != normalized(directory):
+            raise RuntimeError(f'Expected chooser directory {directory!r}, got {breadcrumb.strip()!r}')
+    return x, y, area(-10, 86, 152, 218)
+
+
+def locate_chooser_row(image, rows, target, required):
     target_xy = locate_text(image, target, exact=True, box=rows, layout='6')
     for label in required:
         _, witness_y = locate_text(image, label, exact=True, box=rows, layout='6')
         if abs(target_xy[1] - witness_y) < 8:
             raise RuntimeError(f'Chooser target {target!r} shares its row with {label!r}')
     return target_xy
+
+
+def locate_chooser_target(image, target, required):
+    _, _, rows = chooser_geometry(image)
+    return locate_chooser_row(image, rows, target, required)
+
+
+def chooser_viewport(image, rows):
+    with Image.open(image) as screen:
+        return screen.crop(rows).tobytes()
+
+
+def scroll_chooser_down(x, y):
+    move_pointer(x + 85, y + 131)
+    time.sleep(0.3)
+    for down in (True, False):
+        command('input-send-event', {'events': [
+            {'type': 'btn', 'data': {'down': down, 'button': 'wheel-down'}},
+        ]})
+        time.sleep(0.12)
+    move_pointer(width - 64, height // 2)
+    time.sleep(0.6)
+
+
+def find_in_system_chooser():
+    move_pointer(width - 64, height // 2)
+    time.sleep(0.5)
+    name = 'resedit-system-folder'
+    screenshot(name)
+    image = output / f'{name}.ppm'
+    x, y, rows = chooser_geometry(image, 'System Folder')
+    try:
+        return locate_chooser_row(image, rows, 'Finder', ())
+    except RuntimeError:
+        # Find the known visible sibling on the initial frame only.
+        locate_chooser_row(image, rows, 'Resources', ())
+
+    before = chooser_viewport(image, rows)
+    changed = False
+    for step in range(1, 5):
+        scroll_chooser_down(x, y)
+        name = f'resedit-system-folder-scroll-{step}'
+        screenshot(name)
+        image = output / f'{name}.ppm'
+        x, y, rows = chooser_geometry(image, 'System Folder')
+        if chooser_viewport(image, rows) == before:
+            continue
+        changed = True
+        try:
+            return locate_chooser_row(image, rows, 'Finder', ())
+        except RuntimeError:
+            pass
+    (output / 'resedit-system-folder-scroll.txt').write_text(recognize(image))
+    if not changed:
+        raise RuntimeError('System Folder chooser viewport did not move after four scroll events')
+    raise RuntimeError('Exact Finder row was not found after scrolling System Folder')
+
 
 def wait_for_chooser_target(name, target, required=()):
     # The Open button can be directly under the next window's title tab.
@@ -345,8 +409,7 @@ if mode == '--resedit-open':
             'resedit-reopened-panel', 'System Folder', ('Applications',))
         resedit_stage('open System Folder in the native chooser')
         double_click(*folder_xy)
-        finder_xy = wait_for_chooser_target(
-            'resedit-system-folder', 'Finder', ('Resources',))
+        finder_xy = find_in_system_chooser()
         resedit_stage('select installed Finder in the native chooser')
         double_click(*finder_xy)
         resedit_stage('verify Finder’s installed resource types')
