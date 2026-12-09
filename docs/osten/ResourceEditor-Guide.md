@@ -325,3 +325,13 @@ and checks for the resource browser title:
     OSTEN_VERIFY_RESEDIT=1 bash build/osten/tools/boot-smoke path/to/preview.image evidence
 
 This is launch evidence only, not edit/save/relaunch acceptance.
+
+
+For edit-and-relaunch tests in QEMU, set `OSTEN_WRITABLE_OVERLAY` to a
+separate disposable `.qcow2` file. The boot smoke creates it over the
+specified raw preview or verifies its existing backing chain. Omit the
+option to retain ordinary snapshot behavior. With the VM stopped, run the
+boot smoke again with the same overlay and a different evidence directory
+to keep guest edits across boots. Never attach the overlay to two VMs
+at once or change its underlying preview between boots. A successful
+ResEdit browser smoke alone does not verify an edit or save.

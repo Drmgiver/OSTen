@@ -65,7 +65,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential bison flex texinfo autoconf automake gawk nasm \
             wget zip unzip xorriso mtools python3 pkg-config zlib1g-dev \
-            libzstd-dev libgmp-dev libmpfr-dev libmpc-dev qemu-system-x86 \
+            libzstd-dev libgmp-dev libmpfr-dev libmpc-dev qemu-system-x86 qemu-utils \
             socat python3-pil tesseract-ocr
 
       - name: Check out Haiku buildtools
@@ -166,11 +166,12 @@ jobs:
           grep -F "OSTEN_TRANSFER_TESTS_PASS 21" preview-boot/serial.log
           cp generated.x86_64/build-manifest.txt preview-boot/build-manifest.txt
 
-      # Separate boots keep the Finder transfer and Resource Editor paths
-      # independent. Both use the same preview image in snapshot mode.
+      # Keep Finder transfer in snapshot mode. Use a separate writable
+      # overlay for ResEdit so future edit/reboot checks reuse the same disk.
       - name: Launch Resource Editor in the preview VM
         run: |
-          if ! OSTEN_VERIFY_RESEDIT=1 bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-resedit; then
+          if ! OSTEN_VERIFY_RESEDIT=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-resedit.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-resedit; then
             stage=$(cat preview-resedit/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
             reason=$(cat preview-resedit/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
             detail="$stage: $reason"

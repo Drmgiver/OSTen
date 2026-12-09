@@ -73,17 +73,6 @@ if sys.argv[1:] == ['--test-resedit-recognition']:
 
 from PIL import Image
 
-monitor, output = sys.argv[1:3]
-mode = sys.argv[3] if len(sys.argv) > 3 else 'test'
-output = Path(output)
-width, height = Image.open(output / 'screenshot.ppm').size
-connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-connection.settimeout(15)
-connection.connect(monitor)
-stream = connection.makefile('rwb', buffering=0)
-json.loads(stream.readline())  # QMP greeting
-
-
 def command(name, arguments=None):
     request = {'execute': name}
     if arguments is not None:
@@ -97,7 +86,6 @@ def command(name, arguments=None):
             return response['return']
 
 
-command('qmp_capabilities')
 
 
 def move_pointer(x, y):
@@ -222,16 +210,27 @@ def wait_for_screen(name, predicate, attempts=6):
 
 def locate_chooser_target(image, target, required):
     x, y = locate_text(image, 'Resource Editor: Open', exact=True)
-    # Verify and select exclusively within the foreground file list.
-    headers = recognize(image, layout='6', box=(
-        max(0, x - 36), y + 71, min(width, x + 330), min(height, y + 220)))
-    if 'name' not in normalized(headers) or 'modified' not in normalized(headers):
-        raise RuntimeError(f'Native file panel headers not found: {headers.strip()}')
-    rows = (max(0, x - 36), y + 85, min(width, x + 152), min(height, y + 220))
-    for label in required:
-        locate_text(image, label, exact=True, box=rows)
-    return locate_text(image, target, exact=True, box=rows)
+    # The title anchors OSTen's native chooser chrome. Read its two
+    # headings as separate lines so rules, icons, and dates cannot
+    # distract OCR or let a background Finder window qualify.
+    def area(left, top, right, bottom):
+        return (max(0, x + left), max(0, y + top),
+            min(width, x + right), min(height, y + bottom))
 
+    name = recognize(image, layout='7', box=area(-20, 65, 75, 90))
+    modified = recognize(image, layout='7', box=area(240, 72, 320, 87))
+    if normalized(name) != 'name' or normalized(modified) != 'modified':
+        raise RuntimeError(
+            f'Native file panel headings not found: {name.strip()!r}, '
+            f'{modified.strip()!r}')
+
+    rows = area(-10, 86, 152, 218)
+    target_xy = locate_text(image, target, exact=True, box=rows, layout='6')
+    for label in required:
+        _, witness_y = locate_text(image, label, exact=True, box=rows, layout='6')
+        if abs(target_xy[1] - witness_y) < 8:
+            raise RuntimeError(f'Chooser target {target!r} shares its row with {label!r}')
+    return target_xy
 
 def wait_for_chooser_target(name, target, required=()):
     # The Open button can be directly under the next window's title tab.
@@ -255,6 +254,28 @@ def open_folder_named(name, source_image):
     x, y = locate_text(source_image, name)
     double_click(x, y)
     return x, y
+
+
+if len(sys.argv) >= 4 and sys.argv[1] == '--probe-resedit-chooser':
+    image = Path(sys.argv[2])
+    with Image.open(image) as screen:
+        width, height = screen.size
+    print(*locate_chooser_target(image, sys.argv[3], sys.argv[4:]))
+    raise SystemExit(0)
+
+
+monitor, output = sys.argv[1:3]
+mode = sys.argv[3] if len(sys.argv) > 3 else 'test'
+output = Path(output)
+width, height = Image.open(output / 'screenshot.ppm').size
+connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+connection.settimeout(15)
+connection.connect(monitor)
+stream = connection.makefile('rwb', buffering=0)
+json.loads(stream.readline())  # QMP greeting
+
+
+command('qmp_capabilities')
 
 
 # Open the desktop volume directly. Command-O depends on the floating menu bar
