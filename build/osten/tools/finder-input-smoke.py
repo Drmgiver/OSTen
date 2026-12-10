@@ -217,7 +217,8 @@ def chooser_geometry(image, directory=None):
         return (max(0, x + left), max(0, y + top),
             min(width, x + right), min(height, y + bottom))
 
-    name = recognize(image, layout='7', box=area(-20, 65, 75, 90))
+    # Exclude the sort arrow and the first row, which moves while scrolling.
+    name = recognize(image, layout='7', box=area(-3, 72, 50, 87))
     modified = recognize(image, layout='7', box=area(240, 72, 320, 87))
     if normalized(name) != 'name' or normalized(modified) != 'modified':
         raise RuntimeError(
@@ -232,9 +233,9 @@ def chooser_geometry(image, directory=None):
 
 
 def locate_chooser_row(image, rows, target, required):
-    target_xy = locate_text(image, target, exact=True, box=rows, layout='6')
+    target_xy = locate_text(image, target, exact=True, box=rows, layout='11')
     for label in required:
-        _, witness_y = locate_text(image, label, exact=True, box=rows, layout='6')
+        _, witness_y = locate_text(image, label, exact=True, box=rows, layout='11')
         if abs(target_xy[1] - witness_y) < 8:
             raise RuntimeError(f'Chooser target {target!r} shares its row with {label!r}')
     return target_xy
@@ -250,8 +251,8 @@ def chooser_viewport(image, rows):
         return screen.crop(rows).tobytes()
 
 
-def scroll_chooser_down(x, y):
-    move_pointer(x + 85, y + 131)
+def wheel_down_at(x, y):
+    move_pointer(x, y)
     time.sleep(0.3)
     for down in (True, False):
         command('input-send-event', {'events': [
@@ -278,10 +279,12 @@ def find_in_system_chooser():
     before = chooser_viewport(image, rows)
     changed = False
     for step in range(1, 5):
-        scroll_chooser_down(x, y)
+        resedit_stage(f'scroll System Folder chooser ({step}/4)')
+        wheel_down_at(x + 85, y + 131)
         name = f'resedit-system-folder-scroll-{step}'
         screenshot(name)
         image = output / f'{name}.ppm'
+        resedit_stage(f'validate System Folder chooser after scroll {step}')
         x, y, rows = chooser_geometry(image, 'System Folder')
         if chooser_viewport(image, rows) == before:
             continue
@@ -294,6 +297,30 @@ def find_in_system_chooser():
     if not changed:
         raise RuntimeError('System Folder chooser viewport did not move after four scroll events')
     raise RuntimeError('Exact Finder row was not found after scrolling System Folder')
+
+
+def find_finder_text_type(image):
+    # Finder has more type groups than the default viewport fits. Scroll
+    # the native list rather than assuming TEXT is initially on-screen.
+    for step in range(7):
+        if not finder_catalog(recognize(image)):
+            raise RuntimeError('Lost the installed Finder Resource Types window')
+        x, y = locate_text(image, 'Finder Resource Types', exact=True)
+        # The standard layout draws the type label in this column, separate
+        # from the duplicate emblem label and all other windows.
+        column = (max(0, x + 35), y + 65,
+            min(width, x + 134), min(height, y + 470))
+        try:
+            return locate_text(image, 'TEXT', exact=True, box=column)
+        except RuntimeError:
+            if step == 6:
+                break
+        resedit_stage(f'scroll installed Finder Resource Types ({step + 1}/6)')
+        wheel_down_at(x + 120, y + 190)
+        name = f'resedit-finder-types-scroll-{step + 1}'
+        screenshot(name)
+        image = output / f'{name}.ppm'
+    raise RuntimeError('Finder TEXT resource type did not become visible')
 
 
 def wait_for_chooser_target(name, target, required=()):
@@ -414,8 +441,10 @@ if mode == '--resedit-open':
         double_click(*finder_xy)
         resedit_stage('verify Finder’s installed resource types')
         types = wait_for_screen('resedit-finder-types', finder_catalog)
+        text_xy = find_finder_text_type(types)
         resedit_stage('open the installed Finder TEXT resource list')
-        double_click(*locate_text(types, 'TEXT', exact=True, min_top=150))
+        double_click(*text_xy)
+        resedit_stage('verify the installed Finder TEXT resource list')
         wait_for_screen('resedit-finder-text-entries', finder_text_entries)
         resedit_stage('installed Finder catalog and TEXT entries verified')
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
