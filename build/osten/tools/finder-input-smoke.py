@@ -29,13 +29,6 @@ def resedit_browser(content):
             and 'doubleclickaresourcetypetobrowseitscontents' in text)))
 
 
-def finder_catalog(content):
-    text = normalized(content)
-    return ('resourceeditoropen' not in text
-        and 'finderresourcetypes' in text
-        and 'doubleclickaresourcetypetobrowseitscontents' in text)
-
-
 def finder_text_entries(content):
     text = normalized(content)
     return ('textresources' in text
@@ -59,8 +52,6 @@ def test_resedit_recognition():
     assert resedit_browser(truncated)
     assert not resedit_browser(chooser + " " + truncated)
     assert not resedit_browser("OSTen ResEdit — Resource T")
-    assert finder_catalog("Finder — Resource Types\nDouble-click a resource type to browse its contents")
-    assert not finder_catalog("Finder — Resource Types\nResource Editor: Open")
     assert finder_text_entries("TEXT — Resources\nDouble-click a resource to open its editor")
     assert not finder_text_entries("Finder — Resource Types")
     print("ResEdit screen-recognition fixtures passed")
@@ -299,19 +290,48 @@ def find_in_system_chooser():
     raise RuntimeError('Exact Finder row was not found after scrolling System Folder')
 
 
+def finder_catalog_geometry(image):
+    # At the preview's stock geometry, whole-frame OCR can merge the active
+    # title with the open Finder window behind it. Validate three independent
+    # regions in the native ResEdit window before acting on its list.
+    x, y = locate_text(image, 'Finder Resource Types', min_top=0,
+        exact=True, box=(110, 54, 267, 71), layout='7')
+    caption = normalized(recognize(image, box=(318, 94, 376, 119), layout='7'))
+    hint = normalized(recognize(image, box=(101, 123, 411, 147), layout='7'))
+    if caption != 'finder' or hint != 'doubleclickaresourcetypetobrowseitscontents':
+        raise RuntimeError(f'Unexpected installed Finder catalog caption or hint: {caption}, {hint}')
+    # Use the label column, not the duplicate emblem at its left. Include
+    # the entire scrolling client area and exclude the scrollbar/footer.
+    return x, y, (max(0, x + 22), y + 87,
+        min(width, x + 96), min(height, y + 499))
+
+
+def wait_for_finder_catalog():
+    name = 'resedit-finder-types'
+    image = output / f'{name}.ppm'
+    move_pointer(width - 64, height // 2)
+    time.sleep(0.5)
+    for _ in range(6):
+        screenshot(name)
+        try:
+            finder_catalog_geometry(image)
+        except RuntimeError as error:
+            failure = str(error)
+            time.sleep(2)
+        else:
+            return image
+    (output / f'{name}.txt').write_text(recognize(image))
+    raise RuntimeError(f'Could not verify installed Finder resource types: {failure}')
+
+
 def find_finder_text_type(image):
     # Finder has more type groups than the default viewport fits. Scroll
     # the native list rather than assuming TEXT is initially on-screen.
     for step in range(7):
-        if not finder_catalog(recognize(image)):
-            raise RuntimeError('Lost the installed Finder Resource Types window')
-        x, y = locate_text(image, 'Finder Resource Types', exact=True)
-        # The standard layout draws the type label in this column, separate
-        # from the duplicate emblem label and all other windows.
-        column = (max(0, x + 35), y + 65,
-            min(width, x + 134), min(height, y + 470))
+        resedit_stage(f'validate installed Finder Resource Types (scroll {step})')
+        x, y, column = finder_catalog_geometry(image)
         try:
-            return locate_text(image, 'TEXT', exact=True, box=column)
+            return locate_text(image, 'TEXT', exact=True, box=column, layout='11')
         except RuntimeError:
             if step == 6:
                 break
@@ -352,6 +372,15 @@ if len(sys.argv) >= 4 and sys.argv[1] == '--probe-resedit-chooser':
     with Image.open(image) as screen:
         width, height = screen.size
     print(*locate_chooser_target(image, sys.argv[3], sys.argv[4:]))
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-finder-catalog':
+    image = Path(sys.argv[2])
+    with Image.open(image) as screen:
+        width, height = screen.size
+    x, y, column = finder_catalog_geometry(image)
+    print(x, y, *column)
     raise SystemExit(0)
 
 
@@ -440,10 +469,11 @@ if mode == '--resedit-open':
         resedit_stage('select installed Finder in the native chooser')
         double_click(*finder_xy)
         resedit_stage('verify Finder’s installed resource types')
-        types = wait_for_screen('resedit-finder-types', finder_catalog)
+        types = wait_for_finder_catalog()
         text_xy = find_finder_text_type(types)
         resedit_stage('open the installed Finder TEXT resource list')
         double_click(*text_xy)
+        move_pointer(width - 64, height // 2)
         resedit_stage('verify the installed Finder TEXT resource list')
         wait_for_screen('resedit-finder-text-entries', finder_text_entries)
         resedit_stage('installed Finder catalog and TEXT entries verified')
