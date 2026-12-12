@@ -20,17 +20,52 @@ rm -f "$monitor" "$qmp"
 command -v qemu-system-x86_64 >/dev/null
 command -v socat >/dev/null
 
-printf 'qemu-system-x86_64 -m 2048 -smp 2 -snapshot -drive file=%s,format=raw,if=ide -vga std -display none -usb -device usb-tablet -qmp unix:%s,server=on,wait=off -monitor unix:%s,server=on,wait=off -serial file:%s -no-reboot\n' \
-	"$image" "$qmp" "$monitor" "$output/serial.log" > "$output/command.txt"
-
-qemu-system-x86_64 \
-	-m 2048 -smp 2 -snapshot \
-	-drive "file=$image,format=raw,if=ide" \
-	-vga std -display none -usb -device usb-tablet \
-	-qmp "unix:$qmp,server=on,wait=off" \
-	-monitor "unix:$monitor,server=on,wait=off" \
-	-serial "file:$output/serial.log" \
-	-no-reboot > "$output/qemu.log" 2>&1 &
+# Keep standard preview runs disposable. ResEdit round trips may opt in
+# to a second file that survives this QEMU process and can be booted again.
+disk=$image
+format=raw
+snapshot=(-snapshot)
+if [ -n "${OSTEN_WRITABLE_OVERLAY:-}" ]; then
+	command -v qemu-img >/dev/null
+	command -v python3 >/dev/null
+	if [ -L "$OSTEN_WRITABLE_OVERLAY" ]; then
+		echo 'Refusing a symbolic-link overlay' >&2
+		exit 2
+	fi
+	disk=$(realpath -m "$OSTEN_WRITABLE_OVERLAY")
+	if [ "$disk" = "$image" ] || [ "$disk" -ef "$image" ] \
+		|| [[ "$disk" != *.qcow2 || "$disk" == *,* || "$image" == *,* ]]; then
+		echo 'Use a distinct disposable .qcow2 overlay path without commas' >&2
+		exit 2
+	fi
+	if [ ! -e "$disk" ]; then
+		qemu-img create -f qcow2 -F raw -b "$image" "$disk"
+	fi
+	test -f "$disk"
+	qemu-img info -f qcow2 --output=json "$disk" | python3 -c '
+import json, os, sys
+info = json.load(sys.stdin)
+extra = info.get("format-specific", {}).get("data", {})
+if (info.get("format") != "qcow2" or extra.get("data-file")
+        or info.get("backing-filename-format") != "raw"
+        or os.path.realpath(info.get("full-backing-filename", "")) != sys.argv[1]):
+    sys.exit("Overlay is not backed exclusively by the expected raw preview")
+' "$image"
+	format=qcow2
+	snapshot=()
+fi
+qemu=(
+	qemu-system-x86_64 -m 2048 -smp 2 "${snapshot[@]}"
+	-drive "file=$disk,format=$format,if=ide"
+	-vga std -display none -usb -device usb-tablet
+	-qmp "unix:$qmp,server=on,wait=off"
+	-monitor "unix:$monitor,server=on,wait=off"
+	-serial "file:$output/serial.log"
+	-no-reboot
+)
+printf '%q ' "${qemu[@]}" > "$output/command.txt"
+printf '\n' >> "$output/command.txt"
+"${qemu[@]}" > "$output/qemu.log" 2>&1 &
 qemu_pid=$!
 trap 'kill "$qemu_pid" 2>/dev/null || true; wait "$qemu_pid" 2>/dev/null || true; rm -f "$monitor" "$qmp"' EXIT
 
@@ -55,7 +90,11 @@ kill -0 "$qemu_pid"
 printf 'screendump %s\n' "$output/screenshot.ppm" \
 	| socat -T 10 - "UNIX-CONNECT:$monitor" >> "$output/monitor.log"
 test -s "$output/screenshot.ppm"
-if [ "${OSTEN_TRANSFER_TESTS:-0}" = 1 ]; then
+if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ]; then
+	python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-open
+	test -s "$output/resedit-file-panel.ppm"
+	test -s "$output/resedit-browser.ppm"
+elif [ "${OSTEN_TRANSFER_TESTS:-0}" = 1 ]; then
 	python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output"
 	test -s "$output/context-menu.ppm"
 	test -s "$output/transfer-tests.ppm"
