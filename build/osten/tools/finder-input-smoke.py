@@ -343,6 +343,92 @@ def find_finder_text_type(image):
     raise RuntimeError('Finder TEXT resource type did not become visible')
 
 
+def finder_rename_entry(image):
+    # Exact installed TEXT list and row identity from the green guest
+    # evidence. Do not accept the generic list behind another window.
+    locate_text(image, 'TEXT Resources', min_top=0, exact=True,
+        box=(150, 86, 258, 104), layout='7')
+    hint = normalized(recognize(image, box=(132, 114, 430, 140), layout='7'))
+    if hint != 'doubleclickaresourcetoopenitseditor':
+        raise RuntimeError('Unexpected Finder TEXT entries hint')
+    x, y = locate_text(image, 'label.context.rename', exact=True,
+        box=(206, 225, 395, 246), layout='7')
+    identity = normalized(recognize(image, box=(206, 247, 405, 268), layout='7'))
+    if identity != 'textresourceid214012b4':
+        raise RuntimeError(f'Unexpected Finder Rename resource ID: {identity}')
+    return x, y
+
+
+def finder_rename_editor(image, expected_value):
+    # Stock inspector geometry (editor.window = 70,65,1025,700).
+    # Assert the actual target, key and value before typing or saving.
+    title = locate_text(image, 'OSTen Resource Editor', min_top=0,
+        exact=True, box=(90, 42, 320, 65), layout='7')
+    target = normalized(recognize(image, box=(192, 74, 687, 109), layout='7'))
+    key_text = normalized(recognize(image, box=(482, 144, 1014, 177), layout='7'))
+    value = normalized(recognize(image, box=(482, 180, 1014, 215), layout='7'))
+    if target != 'finder' or key_text != 'labelcontextrename' or value != normalized(expected_value):
+        raise RuntimeError(f'Unexpected Finder Rename inspector: {target}, {key_text}, {value}')
+    save = locate_text(image, 'Save', exact=True,
+        box=(914, 75, 1016, 109), layout='7')
+    return title, save
+
+
+def wait_for_recognized(name, validate, attempts=6):
+    image = output / f'{name}.ppm'
+    for _ in range(attempts):
+        screenshot(name)
+        try:
+            return validate(image)
+        except RuntimeError as error:
+            failure = str(error)
+            time.sleep(2)
+    (output / f'{name}.txt').write_text(recognize(image))
+    raise RuntimeError(f'{name}: {failure}')
+
+
+def verify_locked_finder_rename(entries):
+    # This is deliberately a denied write on the isolated preview. Never
+    # unlock through a shortcut, apply, or change the selected resource key.
+    resedit_stage('locate exact Finder Rename TEXT entry and stable ID')
+    double_click(*finder_rename_entry(entries))
+    move_pointer(width - 64, height // 2)
+    resedit_stage('verify installed Finder Rename inspector')
+    title, save = wait_for_recognized('resedit-finder-rename-editor',
+        lambda image: finder_rename_editor(image, 'Rename...'))
+    resedit_stage('type distinctive replacement into the locked inspector')
+    click(600, 196)
+    key('alt-a')
+    for letter in 'lockedprobe':
+        key(letter)
+    move_pointer(width - 64, height // 2)
+    title, save = wait_for_recognized('resedit-finder-rename-typed',
+        lambda image: finder_rename_editor(image, 'lockedprobe'))
+    resedit_stage('verify Save is denied while System Folder is locked')
+    click(*save)
+    move_pointer(width - 64, height // 2)
+
+    def locked_status(image):
+        finder_rename_editor(image, 'lockedprobe')
+        status = normalized(recognize(image, box=(83, 650, 1013, 681), layout='7'))
+        if status != 'unlockthesystemfolderinfindersspecialmenufirst':
+            raise RuntimeError(f'Expected locked-denial inline status, saw: {status}')
+        return True
+
+    wait_for_recognized('resedit-finder-rename-locked', locked_status)
+    resedit_stage('close denied inspector and reopen original Finder Rename entry')
+    # Save was denied before _Apply (no dirty state); close only the
+    # foreground inspector, whose title was revalidated above.
+    click(76, title[1])
+    move_pointer(width - 64, height // 2)
+    xy = wait_for_recognized('resedit-finder-rename-list-reopened', finder_rename_entry)
+    double_click(*xy)
+    move_pointer(width - 64, height // 2)
+    wait_for_recognized('resedit-finder-rename-unchanged',
+        lambda image: finder_rename_editor(image, 'Rename...'))
+    resedit_stage('Finder Rename locked save denied; original value reopened')
+
+
 def wait_for_chooser_target(name, target, required=()):
     # The Open button can be directly under the next window's title tab.
     # Moving the cursor preserves focus and exposes the entire title.
@@ -381,6 +467,12 @@ if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-finder-catalog':
         width, height = screen.size
     x, y, column = finder_catalog_geometry(image)
     print(x, y, *column)
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-finder-rename':
+    image = Path(sys.argv[2])
+    print(*finder_rename_entry(image))
     raise SystemExit(0)
 
 
@@ -475,8 +567,8 @@ if mode == '--resedit-open':
         double_click(*text_xy)
         move_pointer(width - 64, height // 2)
         resedit_stage('verify the installed Finder TEXT resource list')
-        wait_for_screen('resedit-finder-text-entries', finder_text_entries)
-        resedit_stage('installed Finder catalog and TEXT entries verified')
+        entries = wait_for_screen('resedit-finder-text-entries', finder_text_entries)
+        verify_locked_finder_rename(entries)
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         reason = ' '.join(str(error).split())[:350]
         (output / 'resedit-error.txt').write_text(reason + '\n')
