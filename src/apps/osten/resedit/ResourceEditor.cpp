@@ -326,12 +326,19 @@ public:
             return;
         }
         _RefreshAssets();
-        Show();
+        // The first Show() starts and unlocks this window's looper.
+        // Populate attached controls while the constructor still owns
+        // the lock; direct loading after Show() races the window thread.
         if (!resourceFile.empty()) {
-            if (_LoadPath(resourceFile, application))
+            if (_LoadPath(resourceFile, application)) {
                 _Populate(selectedKey);
-        } else
-            _ChooseTarget();
+                _Select();
+            }
+        } else {
+            // Create the file panel on the inspector's own looper.
+            PostMessage(kChooseTarget);
+        }
+        Show();
     }
 
     ~EditorWindow() override
