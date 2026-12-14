@@ -4,6 +4,7 @@
 import csv
 import io
 import json
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -64,6 +65,8 @@ if sys.argv[1:] == ['--test-resedit-recognition']:
 
 from PIL import Image
 
+qmp_events = []
+
 def command(name, arguments=None):
     request = {'execute': name}
     if arguments is not None:
@@ -71,6 +74,9 @@ def command(name, arguments=None):
     stream.write(json.dumps(request).encode() + b'\n')
     while True:
         response = json.loads(stream.readline())
+        if 'event' in response:
+            qmp_events.append(response)
+            continue
         if 'error' in response:
             raise RuntimeError(response['error'])
         if 'return' in response:
@@ -365,12 +371,12 @@ def finder_rename_editor(image, expected_value):
     title = locate_text(image, 'OSTen Resource Editor', min_top=0,
         exact=True, box=(90, 42, 320, 65), layout='7')
     target = normalized(recognize(image, box=(192, 74, 687, 109), layout='7'))
-    key_text = normalized(recognize(image, box=(482, 144, 1014, 177), layout='7'))
-    value = normalized(recognize(image, box=(482, 180, 1014, 215), layout='7'))
+    key_text = normalized(recognize(image, box=(487, 148, 1009, 167), layout='7'))
+    value = normalized(recognize(image, box=(487, 184, 1009, 202), layout='7'))
     if target != 'finder' or key_text != 'labelcontextrename' or value != normalized(expected_value):
         raise RuntimeError(f'Unexpected Finder Rename inspector: {target}, {key_text}, {value}')
     save = locate_text(image, 'Save', exact=True,
-        box=(914, 75, 1016, 109), layout='7')
+        box=(939, 81, 987, 102), layout='7')
     return title, save
 
 
@@ -387,46 +393,204 @@ def wait_for_recognized(name, validate, attempts=6):
     raise RuntimeError(f'{name}: {failure}')
 
 
+# The fixture changes only this one installed user-facing label, never its key.
+FINDER_RENAME_PROBE = 'renameprobe'
+
+
+def type_finder_value(value, name):
+    click(600, 196)
+    key('alt-a')
+    for letter in value:
+        key(letter)
+    move_pointer(width - 64, height // 2)
+    return wait_for_recognized(name,
+        lambda image: finder_rename_editor(image, value))
+
+
+def verify_finder_status(image, value, expected):
+    result = finder_rename_editor(image, value)
+    status = normalized(recognize(image, box=(83, 654, 1013, 679), layout='7'))
+    if status != normalized(expected):
+        raise RuntimeError(f'Expected inspector status {expected!r}, saw: {status}')
+    return result
+
+
+def reopen_finder_rename(title, expected, prefix):
+    # Verify the same installed key and resource ID again. This closes the
+    # prior editor, so the value must be freshly loaded, not a dirty field.
+    click(76, title[1])
+    move_pointer(width - 64, height // 2)
+    xy = wait_for_recognized(prefix + '-list', finder_rename_entry)
+    double_click(*xy)
+    move_pointer(width - 64, height // 2)
+    return wait_for_recognized(prefix + '-editor',
+        lambda image: finder_rename_editor(image, expected))
+
+
 def verify_locked_finder_rename(entries):
-    # This is deliberately a denied write on the isolated preview. Never
-    # unlock through a shortcut, apply, or change the selected resource key.
+    # This is deliberately a denied write on the isolated preview.
     resedit_stage('locate exact Finder Rename TEXT entry and stable ID')
     double_click(*finder_rename_entry(entries))
     move_pointer(width - 64, height // 2)
     resedit_stage('verify installed Finder Rename inspector')
-    title, save = wait_for_recognized('resedit-finder-rename-editor',
+    wait_for_recognized('resedit-finder-rename-editor',
         lambda image: finder_rename_editor(image, 'Rename...'))
     resedit_stage('type distinctive replacement into the locked inspector')
-    click(600, 196)
-    key('alt-a')
-    for letter in 'lockedprobe':
-        key(letter)
-    move_pointer(width - 64, height // 2)
-    title, save = wait_for_recognized('resedit-finder-rename-typed',
-        lambda image: finder_rename_editor(image, 'lockedprobe'))
+    _, save = type_finder_value('lockedprobe', 'resedit-finder-rename-typed')
     resedit_stage('verify Save is denied while System Folder is locked')
     click(*save)
     move_pointer(width - 64, height // 2)
-
-    def locked_status(image):
-        finder_rename_editor(image, 'lockedprobe')
-        status = normalized(recognize(image, box=(83, 650, 1013, 681), layout='7'))
-        if status != 'unlockthesystemfolderinfindersspecialmenufirst':
-            raise RuntimeError(f'Expected locked-denial inline status, saw: {status}')
-        return True
-
-    wait_for_recognized('resedit-finder-rename-locked', locked_status)
+    title, _ = wait_for_recognized('resedit-finder-rename-locked',
+        lambda image: verify_finder_status(image, 'lockedprobe',
+            "Unlock the System Folder in Finder's Special menu first."))
     resedit_stage('close denied inspector and reopen original Finder Rename entry')
-    # Save was denied before _Apply (no dirty state); close only the
-    # foreground inspector, whose title was revalidated above.
-    click(76, title[1])
-    move_pointer(width - 64, height // 2)
-    xy = wait_for_recognized('resedit-finder-rename-list-reopened', finder_rename_entry)
-    double_click(*xy)
-    move_pointer(width - 64, height // 2)
-    wait_for_recognized('resedit-finder-rename-unchanged',
-        lambda image: finder_rename_editor(image, 'Rename...'))
+    reopen_finder_rename(title, 'Rename...', 'resedit-finder-rename-unchanged')
     resedit_stage('Finder Rename locked save denied; original value reopened')
+
+
+def finder_special(image):
+    # Only Finder exposes these four menus. Require them before choosing the
+    # Owner control; clicking a background window must not count as unlock.
+    menus = normalized(recognize(image, box=(78, 0, 268, 25), layout='7'))
+    if menus != 'fileeditviewspecial':
+        raise RuntimeError(f'Finder menus are not active: {menus}')
+    return locate_text(image, 'Special', min_top=0, max_top=25, exact=True,
+        box=(200, 0, 265, 25), layout='7')
+
+
+def alert_buttons(image, positive, negative, witness):
+    content = normalized(recognize(image))
+    if normalized(witness) not in content:
+        raise RuntimeError(f'Expected native confirmation question: {witness}')
+    yes = locate_text(image, positive, exact=True, min_top=100)
+    no = locate_text(image, negative, exact=True, min_top=100)
+    if yes[0] <= no[0] or abs(yes[1] - no[1]) > 8:
+        raise RuntimeError('Expected separate confirmation buttons on the same row')
+    return yes
+
+
+def verify_unlocked_finder_rename():
+    resedit_stage('activate Finder for intentional Owner unlock')
+    double_click(width - 56, 75)
+    move_pointer(width - 64, height // 2)
+    wait_for_recognized('resedit-finder-default-root', finder_special)
+    verify_finder_context_label('Rename...', 'resedit-finder-default-context-label',
+        output / 'resedit-finder-default-root.ppm')
+    special = wait_for_recognized('resedit-finder-special-menu-bar', finder_special)
+    click(*special)
+    resedit_stage('locate System Folder Access in the opened Special menu')
+    def access_menu(image):
+        content = normalized(recognize(image, box=(180, 25, 560, 205)))
+        if 'emptytrash' not in content or 'systemfolderaccess' not in content:
+            raise RuntimeError('Expected native Finder Special menu')
+        return locate_text(image, 'System Folder Access', exact=True,
+            min_top=25, max_top=205, box=(180, 25, 560, 205))
+    access = wait_for_recognized('resedit-finder-special-menu', access_menu)
+    click(*access)
+    resedit_stage('confirm Owner unlock in the native Finder dialog')
+    unlock = wait_for_recognized('resedit-finder-unlock-dialog',
+        lambda image: alert_buttons(image, 'Unlock', 'Keep Locked',
+            'Owner: Unlock the System Folder for changes in Finder?'))
+    click(*unlock)
+    move_pointer(width - 64, height // 2)
+
+    def unlocked_folder(image):
+        finder_special(image)
+        return locate_text(image, 'System Folder', exact=True,
+            min_top=25, max_top=85, box=(50, 25, 650, 90), layout='11')
+
+    resedit_stage('verify Finder opened the unlocked System Folder')
+    wait_for_recognized('resedit-finder-unlocked-folder', unlocked_folder)
+
+    # The inspector is wider than Finder's stock folder windows. Confirm
+    # its exposed Save button before raising it via the blank preview pane.
+    inspector = output / 'resedit-finder-unlocked-folder.ppm'
+    locate_text(inspector, 'Save', exact=True,
+        box=(939, 81, 987, 102), layout='7')
+    click(950, 480)
+    move_pointer(width - 64, height // 2)
+    resedit_stage('verify original Rename inspector after Owner unlock')
+    wait_for_recognized('resedit-finder-rename-unlocked',
+        lambda image: finder_rename_editor(image, 'Rename...'))
+    resedit_stage('type and save the Finder Rename replacement')
+    _, save = type_finder_value(FINDER_RENAME_PROBE, 'resedit-finder-rename-owner-typed')
+    click(*save)
+    move_pointer(width - 64, height // 2)
+    resedit_stage('verify successful native Save status')
+    title, _ = wait_for_recognized('resedit-finder-rename-saved',
+        lambda image: verify_finder_status(image, FINDER_RENAME_PROBE,
+            'Saved. Restart the edited app.'))
+    resedit_stage('close and reopen saved Finder Rename under original resource ID')
+    reopen_finder_rename(title, FINDER_RENAME_PROBE, 'resedit-finder-rename-saved-reopened')
+    resedit_stage('Finder Rename unlocked save and same-boot reopen passed')
+
+
+def verify_finder_context_label(expected, prefix, root=None):
+    # Open the existing Applications folder's *selection* menu, not the
+    # background menu or the separately-resourced main File menu.
+    if root is None:
+        root = output / 'finder.ppm'
+    finder_special(root)
+    xy = locate_text(root, 'Applications', exact=True,
+        min_top=55, max_top=400, box=(55, 60, 520, 402))
+    click(*xy, button='right')
+    move_pointer(width - 64, height // 2)
+    def context_menu(image):
+        area = (max(0, xy[0] - 8), max(25, xy[1] - 8),
+            min(width, xy[0] + 250), min(height, xy[1] + 175))
+        text = normalized(recognize(image, box=area))
+        for label in ('Open', expected, 'Get Info', 'Move to Trash'):
+            if normalized(label) not in text:
+                raise RuntimeError(f'Expected selection menu {label!r}: {text}')
+        locate_text(image, expected, exact=True, box=area, min_top=25)
+        opposite = FINDER_RENAME_PROBE if expected == 'Rename...' else 'Rename...'
+        try:
+            locate_text(image, opposite, exact=True, box=area, min_top=25)
+        except RuntimeError:
+            return True
+        raise RuntimeError(f'Unexpected opposite label still visible: {opposite}')
+    wait_for_recognized(prefix, context_menu)
+    key('esc')
+
+
+def shutdown_after_save():
+    # Native System menu shutdown, not QMP quit, so the guest unmounts the
+    # writable image. Require QEMU's guest-generated shutdown event.
+    resedit_stage('request clean native shutdown of edited disposable VM')
+    click(width - 56, 75)
+    wait_for_recognized('resedit-finder-before-shutdown', finder_special)
+    click(43, 12)
+    def power_menu(image):
+        menu = normalized(recognize(image, box=(0, 25, 280, 155)))
+        if 'aboutosten' not in menu or 'restart' not in menu:
+            raise RuntimeError('Expected native OSTen system menu')
+        return locate_text(image, 'Shut Down', exact=True, min_top=25,
+            box=(0, 25, 280, 155))
+    xy = wait_for_recognized('resedit-system-power-menu', power_menu)
+    click(*xy)
+    xy = wait_for_recognized('resedit-system-shutdown-dialog',
+        lambda image: alert_buttons(image, 'Shut Down', 'Cancel',
+            'Shut down OSTen now? Save your work first.'))
+    click(*xy)
+    deadline = time.monotonic() + 120
+    connection.settimeout(120)
+    while time.monotonic() < deadline:
+        for event in qmp_events:
+            if event.get('event') == 'SHUTDOWN':
+                data = event.get('data', {})
+                if data.get('guest') is True and data.get('reason') == 'guest-shutdown':
+                    (output / 'resedit-guest-shutdown.json').write_text(
+                        json.dumps(event) + '\n')
+                    resedit_stage('native guest shutdown confirmed by QEMU')
+                    return
+                raise RuntimeError(f'Unexpected shutdown event: {data}')
+        line = stream.readline()
+        if not line:
+            break
+        event = json.loads(line)
+        if 'event' in event:
+            qmp_events.append(event)
+    raise RuntimeError('No guest-generated shutdown event observed')
 
 
 def wait_for_chooser_target(name, target, required=()):
@@ -497,8 +661,14 @@ screenshot('finder')
 if mode == '--open-only':
     connection.close()
     raise SystemExit(0)
-if mode == '--resedit-open':
+if mode in ('--resedit-open', '--resedit-restarted'):
     try:
+        if not os.environ.get('OSTEN_WRITABLE_OVERLAY'):
+            raise RuntimeError('ResEdit write acceptance requires a disposable overlay')
+        if mode == '--resedit-restarted':
+            resedit_stage('verify changed Finder selection menu after cold boot')
+            verify_finder_context_label(FINDER_RENAME_PROBE, 'resedit-finder-context-label')
+            screenshot('finder')  # Refresh root after the selection menu closes.
         resedit_stage('locate Applications on the boot volume')
         open_folder_named('Applications', output / 'finder.ppm')
         resedit_stage('open the active Finder View menu')
@@ -568,7 +738,17 @@ if mode == '--resedit-open':
         move_pointer(width - 64, height // 2)
         resedit_stage('verify the installed Finder TEXT resource list')
         entries = wait_for_screen('resedit-finder-text-entries', finder_text_entries)
-        verify_locked_finder_rename(entries)
+        if mode == '--resedit-restarted':
+            resedit_stage('verify persisted Finder Rename resource and stable ID after boot')
+            double_click(*finder_rename_entry(entries))
+            move_pointer(width - 64, height // 2)
+            wait_for_recognized('resedit-finder-rename-after-boot',
+                lambda image: finder_rename_editor(image, FINDER_RENAME_PROBE))
+            resedit_stage('Finder changed context menu and original resource ID verified after clean boot')
+        else:
+            verify_locked_finder_rename(entries)
+            verify_unlocked_finder_rename()
+            shutdown_after_save()
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         reason = ' '.join(str(error).split())[:350]
         (output / 'resedit-error.txt').write_text(reason + '\n')
