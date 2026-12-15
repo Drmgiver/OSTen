@@ -368,6 +368,11 @@ def finder_rename_entry(image):
 def finder_rename_editor(image, expected_value):
     # Stock inspector geometry (editor.window = 70,65,1025,700).
     # Assert the actual target, key and value before typing or saving.
+    # After Owner unlock, Finder can overlap a still-visible inspector.
+    # ResEdit publishes only File, so require its foreground native menu.
+    menus = normalized(recognize(image, box=(78, 0, 268, 25), layout='7'))
+    if menus != 'file':
+        raise RuntimeError(f'ResEdit is not the active native application: {menus}')
     title = locate_text(image, 'OSTen Resource Editor', min_top=0,
         exact=True, box=(90, 42, 320, 65), layout='7')
     target = normalized(recognize(image, box=(192, 74, 687, 109), layout='7'))
@@ -458,15 +463,70 @@ def finder_special(image):
         box=(200, 0, 265, 25), layout='7')
 
 
+def native_alert_frames(image):
+    # OSTen's native BAlert draws a single black perimeter around a
+    # light-grey modal box. Both Finder and System create their confirmation
+    # from application loopers, so BAlert::AlertPosition centers it on the
+    # screen horizontally. Locate the real perimeter rather than assuming
+    # the same height for a one-line and three-line confirmation.
+    with Image.open(image) as source:
+        screen = source.convert('RGB')
+    w, h = screen.size
+    px = screen.load()
+    center = w // 2
+    black = (0, 0, 0)
+    for top in range(60, min(h // 2, 400)):
+        if px[center, top] != black:
+            continue
+        left = center
+        right = center
+        while left > 0 and px[left - 1, top] == black:
+            left -= 1
+        while right + 1 < w and px[right + 1, top] == black:
+            right += 1
+        if not 250 <= right - left <= 600 or abs(left + right - 2 * center) > 8:
+            continue
+        # Stock alert's light border and grey panel distinguish it from
+        # an ordinary application frame. Reject incomplete/occluded edges.
+        if px[left + 1, top + 1] != (255, 255, 255):
+            continue
+        if px[center, top + 2] != (216, 216, 216):
+            continue
+        for bottom in range(top + 1, min(h, top + 250)):
+            if px[left, bottom] != black or px[right, bottom] != black:
+                break
+            if bottom - top >= 75 and all(
+                    px[x, bottom] == black for x in range(left, right + 1)):
+                yield left, top, right, bottom
+                break
+
+
 def alert_buttons(image, positive, negative, witness):
-    content = normalized(recognize(image))
-    if normalized(witness) not in content:
-        raise RuntimeError(f'Expected native confirmation question: {witness}')
-    yes = locate_text(image, positive, exact=True, min_top=100)
-    no = locate_text(image, negative, exact=True, min_top=100)
-    if yes[0] <= no[0] or abs(yes[1] - no[1]) > 8:
-        raise RuntimeError('Expected separate confirmation buttons on the same row')
-    return yes
+    # Require the actual centered native alert perimeter, its own exact
+    # message and both isolated labels. The whole framebuffer contains
+    # other overlapping windows and button outlines that confuse sparse OCR.
+    matches = []
+    for left, top, right, bottom in native_alert_frames(image):
+        body_box = (left + 62, top + 13, right - 18, bottom - 52)
+        buttons = (left + 62, bottom - 39, right - 14, bottom - 20)
+        body = normalized(recognize(image, box=body_box, layout='6'))
+        if body != normalized(witness):
+            continue
+        row = normalized(recognize(image, box=buttons, layout='7'))
+        if row != normalized(negative + ' ' + positive):
+            continue
+        try:
+            yes = locate_text(image, positive, exact=True, min_top=100,
+                box=buttons, layout='7')
+            no = locate_text(image, negative, exact=True, min_top=100,
+                box=buttons, layout='7')
+        except RuntimeError:
+            continue
+        if yes[0] > no[0] and abs(yes[1] - no[1]) <= 8:
+            matches.append(yes)
+    if len(matches) != 1:
+        raise RuntimeError(f'Expected one native confirmation with exact question and buttons: {witness}')
+    return matches[0]
 
 
 def verify_unlocked_finder_rename():
@@ -490,7 +550,9 @@ def verify_unlocked_finder_rename():
     resedit_stage('confirm Owner unlock in the native Finder dialog')
     unlock = wait_for_recognized('resedit-finder-unlock-dialog',
         lambda image: alert_buttons(image, 'Unlock', 'Keep Locked',
-            'Owner: Unlock the System Folder for changes in Finder?'))
+            'Owner: Unlock the System Folder for changes in Finder? '
+            'System files affect startup and stability. Finder will '
+            'lock it again when restarted.'))
     click(*unlock)
     move_pointer(width - 64, height // 2)
 
@@ -631,6 +693,12 @@ if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-finder-catalog':
         width, height = screen.size
     x, y, column = finder_catalog_geometry(image)
     print(x, y, *column)
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 6 and sys.argv[1] == '--probe-resedit-alert':
+    image = Path(sys.argv[2])
+    print(*alert_buttons(image, sys.argv[3], sys.argv[4], sys.argv[5]))
     raise SystemExit(0)
 
 
