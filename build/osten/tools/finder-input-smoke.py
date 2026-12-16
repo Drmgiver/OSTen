@@ -529,6 +529,27 @@ def alert_buttons(image, positive, negative, witness):
     return matches[0]
 
 
+def finder_unlocked_folder(image):
+    # The Owner confirmation opens a stock Finder icon-view window at
+    # (55, 38). Its very short native title tab is surrounded by grip
+    # marks and window controls, and overlaps the Resource Editor title.
+    # Read the title as its own line, then require three distinct installed
+    # objects in the foreground folder. A background inspector, root disk
+    # window, or still-open confirmation cannot satisfy these witnesses.
+    finder_special(image)
+    fields = (
+        ('System Folder', (83, 42, 173, 56)),
+        ('Finder', (376, 116, 431, 137)),
+        ('System', (377, 204, 430, 224)),
+        ('Resources', (184, 204, 246, 224)),
+    )
+    for expected, box in fields:
+        actual = normalized(recognize(image, box=box, layout='7'))
+        if actual != normalized(expected):
+            raise RuntimeError(f'Expected unlocked System Folder {expected!r}: {actual}')
+    return True
+
+
 def verify_unlocked_finder_rename():
     resedit_stage('activate Finder for intentional Owner unlock')
     double_click(width - 56, 75)
@@ -556,13 +577,8 @@ def verify_unlocked_finder_rename():
     click(*unlock)
     move_pointer(width - 64, height // 2)
 
-    def unlocked_folder(image):
-        finder_special(image)
-        return locate_text(image, 'System Folder', exact=True,
-            min_top=25, max_top=85, box=(50, 25, 650, 90), layout='11')
-
     resedit_stage('verify Finder opened the unlocked System Folder')
-    wait_for_recognized('resedit-finder-unlocked-folder', unlocked_folder)
+    wait_for_recognized('resedit-finder-unlocked-folder', finder_unlocked_folder)
 
     # The inspector is wider than Finder's stock folder windows. Confirm
     # its exposed Save button before raising it via the blank preview pane.
@@ -619,7 +635,9 @@ def shutdown_after_save():
     # Native System menu shutdown, not QMP quit, so the guest unmounts the
     # writable image. Require QEMU's guest-generated shutdown event.
     resedit_stage('request clean native shutdown of edited disposable VM')
-    click(width - 56, 75)
+    # Use the same proven desktop-disk activation gesture as Owner unlock.
+    double_click(width - 56, 75)
+    move_pointer(width - 64, height // 2)
     wait_for_recognized('resedit-finder-before-shutdown', finder_special)
     click(43, 12)
     def power_menu(image):
@@ -699,6 +717,13 @@ if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-finder-catalog':
 if len(sys.argv) == 6 and sys.argv[1] == '--probe-resedit-alert':
     image = Path(sys.argv[2])
     print(*alert_buttons(image, sys.argv[3], sys.argv[4], sys.argv[5]))
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-unlocked-folder':
+    image = Path(sys.argv[2])
+    finder_unlocked_folder(image)
+    print('Verified foreground Finder System Folder title and installed objects')
     raise SystemExit(0)
 
 
