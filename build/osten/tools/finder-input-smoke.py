@@ -420,11 +420,46 @@ def verify_finder_status(image, value, expected):
     return result
 
 
-def reopen_finder_rename(title, expected, prefix):
+def covered_finder_text_list(image):
+    # After closing the inspector, the already-open System Folder can
+    # cover the TEXT list's title and Rename row. Identify the exact
+    # obstruction, then witness an exposed stable row and a blank part
+    # of the list's noninteractive header before raising it.
+    fields = (
+        ('System Folder', (83, 42, 173, 56)),
+        ('label.context.select_all', (206, 481, 450, 500)),
+        ('TEXT resource [ID 025b1892]', (206, 500, 450, 518)),
+        ('label.context.arrange_name', (206, 547, 450, 565)),
+    )
+    for label, box in fields:
+        if normalized(recognize(image, box=box, layout='7')) != normalized(label):
+            raise RuntimeError(f'Expected covered Finder TEXT witness: {label}')
+    with Image.open(image) as source:
+        blank = source.convert('RGB').crop((608, 115, 633, 135))
+        if blank.getextrema() != ((238, 238), (238, 238), (236, 236)):
+            raise RuntimeError('Finder TEXT header is not safely exposed')
+    return 620, 124
+
+
+def prepare_finder_reopen_list(image):
+    try:
+        finder_rename_entry(image)
+    except RuntimeError:
+        return covered_finder_text_list(image)
+    return None
+
+
+def reopen_finder_rename(title, expected, prefix, may_be_covered=False):
     # Verify the same installed key and resource ID again. This closes the
     # prior editor, so the value must be freshly loaded, not a dirty field.
     click(76, title[1])
     move_pointer(width - 64, height // 2)
+    if may_be_covered:
+        raise_at = wait_for_recognized(prefix + '-before-raise',
+            prepare_finder_reopen_list)
+        if raise_at is not None:
+            click(*raise_at)
+            move_pointer(width - 64, height // 2)
     xy = wait_for_recognized(prefix + '-list', finder_rename_entry)
     double_click(*xy)
     move_pointer(width - 64, height // 2)
@@ -599,7 +634,8 @@ def verify_unlocked_finder_rename():
         lambda image: verify_finder_status(image, FINDER_RENAME_PROBE,
             'Saved. Restart the edited app.'))
     resedit_stage('close and reopen saved Finder Rename under original resource ID')
-    reopen_finder_rename(title, FINDER_RENAME_PROBE, 'resedit-finder-rename-saved-reopened')
+    reopen_finder_rename(title, FINDER_RENAME_PROBE,
+        'resedit-finder-rename-saved-reopened', may_be_covered=True)
     resedit_stage('Finder Rename unlocked save and same-boot reopen passed')
 
 
@@ -730,6 +766,13 @@ if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-unlocked-folder':
 if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-finder-rename':
     image = Path(sys.argv[2])
     print(*finder_rename_entry(image))
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-reopen-list':
+    result = prepare_finder_reopen_list(Path(sys.argv[2]))
+    print('Finder TEXT list already exposed' if result is None
+        else f'Finder TEXT list safe raise: {result}')
     raise SystemExit(0)
 
 
