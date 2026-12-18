@@ -2,6 +2,8 @@
 // Classic menu-bar controls, using Haiku's native roster and notifications.
 
 #include "SystemExtras.h"
+#include "OSTenResources.h"
+#include "OSTenDialogLayout.h"
 
 #include "FinderSwitcherIcon.h"
 
@@ -36,12 +38,17 @@ struct AppChoice {
     BString name;
     team_id team;
     bool active;
+    bool finder;
 };
 // Bitmap uses BGRA byte order; palette entries are 0xRRGGBBAA.
 // Keep a distinct copy for each menu item so ownership is unambiguous.
 static BBitmap*
 FinderFaceIcon()
 {
+    BBitmap* override = OSTenSystemResources().Bitmap("switcher-finder",
+        kOSTenFinderSwitcherSize, kOSTenFinderSwitcherSize);
+    if (override != NULL)
+        return override;
     BBitmap* bitmap = new BBitmap(
         BRect(0, 0, kOSTenFinderSwitcherSize - 1,
             kOSTenFinderSwitcherSize - 1), B_RGBA32);
@@ -124,10 +131,13 @@ protected:
     void GetContentSize(float* width, float* height) override
     {
         BMenuItem::GetContentSize(width, height);
+        const OSTenResourceCatalog& ui = OSTenSystemResources();
         if (width != NULL)
-            *width += 24;
-        if (height != NULL && *height < 18)
-            *height = 18;
+            *width += ui.Number("switcher.row.label_inset", 24, 0, 512);
+        if (height != NULL) {
+            *height = std::max(*height,
+                ui.Number("switcher.row.min_height", 18, 1, 512));
+        }
     }
 
     void DrawContent() override
@@ -135,25 +145,30 @@ protected:
         BMenu* menu = Menu();
         if (menu == NULL)
             return;
+        const OSTenResourceCatalog& ui = OSTenSystemResources();
         BPoint where = ContentLocation();
         if (fIcon != NULL) {
             menu->SetDrawingMode(B_OP_ALPHA);
             menu->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-            menu->DrawBitmap(fIcon, fIcon->Bounds(),
-                BRect(where.x + 1, where.y,
-                    where.x + 17, where.y + 16));
+            BRect icon = ui.Rect("switcher.row.icon_frame",
+                BRect(1, 0, 17, 16));
+            icon.OffsetBy(where.x, where.y);
+            menu->DrawBitmap(fIcon, fIcon->Bounds(), icon);
         } else {
             // Neutral fallback for apps without registered artwork.
             menu->SetDrawingMode(B_OP_COPY);
-            menu->StrokeRect(BRect(where.x + 2, where.y + 2,
-                where.x + 15, where.y + 14));
+            BRect fallback = ui.Rect("switcher.row.fallback_frame",
+                BRect(2, 2, 15, 14));
+            fallback.OffsetBy(where.x, where.y);
+            menu->StrokeRect(fallback);
         }
         menu->SetDrawingMode(B_OP_OVER);
         BFont font;
         menu->GetFont(&font);
         font_height metrics;
         font.GetHeight(&metrics);
-        menu->DrawString(Label(), BPoint(where.x + 24,
+        const float inset = ui.Number("switcher.row.label_inset", 24, 0, 512);
+        menu->DrawString(Label(), BPoint(where.x + inset,
             where.y + metrics.ascent));
     }
 
@@ -183,12 +198,16 @@ GetApplications()
         AppChoice choice;
         choice.team = id;
         choice.active = id == active;
-        if (strcmp(info.signature, "application/x-vnd.OSTen-Finder") == 0)
-            choice.name = "Finder";
+        choice.finder = strcmp(info.signature,
+            "application/x-vnd.OSTen-Finder") == 0;
+        if (choice.finder)
+            choice.name = OSTenSystemResources().String(
+                "switcher.label.finder", "Finder");
         else if (info.ref.name != NULL && *info.ref.name != '\0')
             choice.name = info.ref.name;
         else
-            choice.name = "Application";
+            choice.name = OSTenSystemResources().String(
+                "switcher.label.unnamed", "Application");
         apps.push_back(choice);
     }
     std::sort(apps.begin(), apps.end(),
@@ -220,36 +239,44 @@ public:
     void Draw(BRect update) override
     {
         _UpdateActiveIcon();
+        const OSTenResourceCatalog& ui = OSTenSystemResources();
         SetHighColor(ui_color(B_MENU_BACKGROUND_COLOR));
         FillRect(Bounds());
-        SetHighColor(120, 120, 120);
-        StrokeLine(BPoint(0, 5), BPoint(0, 21));
+        SetHighColor(OSTenSystemResources().Color("color.system_switcher.1", rgb_color{120, 120, 120, 255}));
+        StrokeLine(ui.Point("switcher.divider.start", BPoint(0, 5)),
+            ui.Point("switcher.divider.end", BPoint(0, 21)));
 
         if (fIcon != NULL) {
             SetDrawingMode(B_OP_ALPHA);
             SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-            DrawBitmap(fIcon, fIcon->Bounds(), BRect(4, 1, 25, 22));
+            DrawBitmap(fIcon, fIcon->Bounds(), OSTenSystemResources().Rect(
+                "switcher.icon_frame", BRect(4, 1, 25, 22)));
             SetDrawingMode(B_OP_COPY);
         } else {
             // An unregistered third-party app still gets a selectable icon.
-            SetHighColor(85, 85, 85);
-            StrokeRect(BRect(6, 4, 23, 20));
-            StrokeLine(BPoint(7, 8), BPoint(22, 8));
+            SetHighColor(OSTenSystemResources().Color("color.system_switcher.2", rgb_color{85, 85, 85, 255}));
+            StrokeRect(ui.Rect("switcher.fallback_frame", BRect(6, 4, 23, 20)));
+            StrokeLine(ui.Point("switcher.fallback_line.start", BPoint(7, 8)),
+                ui.Point("switcher.fallback_line.end", BPoint(22, 8)));
         }
 
         // Small drop arrow, no text label beside the icon.
-        SetHighColor(50, 50, 50);
-        StrokeLine(BPoint(29, 11), BPoint(33, 15));
-        StrokeLine(BPoint(33, 15), BPoint(37, 11));
+        SetHighColor(OSTenSystemResources().Color("color.system_switcher.3", rgb_color{50, 50, 50, 255}));
+        const BPoint tip = ui.Point("switcher.arrow.tip", BPoint(33, 15));
+        StrokeLine(ui.Point("switcher.arrow.left", BPoint(29, 11)), tip);
+        StrokeLine(tip, ui.Point("switcher.arrow.right", BPoint(37, 11)));
     }
 
     void MouseDown(BPoint where) override
     {
-        BPopUpMenu* popup = new BPopUpMenu("Running Applications",
+        BPopUpMenu* popup = new BPopUpMenu(
+            OSTenSystemResources().String("switcher.title", "Running Applications"),
             false, false);
         std::vector<AppChoice> apps = GetApplications();
         if (apps.empty()) {
-            BMenuItem* empty = new BMenuItem("No running applications",
+            BMenuItem* empty = new BMenuItem(
+                OSTenSystemResources().String("switcher.empty",
+                    "No running applications"),
                 NULL);
             empty->SetEnabled(false);
             popup->AddItem(empty);
@@ -258,7 +285,7 @@ public:
             BMessage* action = new BMessage(kOSTenActivateApplication);
             action->AddInt32("team", apps[i].team);
             BBitmap* icon = IconForApplication(apps[i].team,
-                apps[i].name == "Finder");
+                apps[i].finder);
             BMenuItem* item = new AppIconMenuItem(
                 apps[i].name.String(), action, icon);
             item->SetMarked(apps[i].active);
@@ -284,7 +311,7 @@ private:
             // Cache while the same app is active. The menu bar receives
             // a short periodic repaint, not a fresh icon read every tick.
             BBitmap* icon = IconForApplication(apps[i].team,
-                apps[i].name == "Finder");
+                apps[i].finder);
             delete fIcon;
             fIcon = icon;
             fLastTeam = apps[i].team;
@@ -317,10 +344,17 @@ public:
         struct tm clock;
         localtime_r(&now, &clock);
         char text[64];
-        strftime(text, sizeof(text), "%a %I:%M %p", &clock);
-        SetHighColor(24, 24, 24);
-        SetFont(be_plain_font);
-        DrawString(text, BPoint(Bounds().right - StringWidth(text) - 7, 17));
+        strftime(text, sizeof(text),
+            OSTenSystemResources().String("clock.format", "%a %I:%M %p"), &clock);
+        SetHighColor(OSTenSystemResources().Color("color.system_clock.1", rgb_color{24, 24, 24, 255}));
+        BFont font = OSTenSystemResources().Font(
+            "font.system_clock", be_plain_font);
+        SetFont(&font);
+        DrawString(text, BPoint(
+            Bounds().right - StringWidth(text)
+                - OSTenSystemResources().Number("clock.text_right_padding",
+                    7, 0, 50),
+            OSTenSystemResources().Number("clock.text_baseline", 17, 10, 35)));
     }
 
     void MouseDown(BPoint where) override
@@ -329,9 +363,13 @@ public:
         struct tm clock;
         localtime_r(&now, &clock);
         char text[128];
-        strftime(text, sizeof(text), "%A, %B %d, %Y\n%I:%M:%S %p %Z",
-            &clock);
-        (new BAlert("OSTen Clock", text, "OK"))->Go(NULL);
+        if (strftime(text, sizeof(text),
+                OSTenSystemResources().String("clock.long_format",
+                    "%A, %B %d, %Y\\n%I:%M:%S %p %Z"),
+                &clock) == 0)
+            text[0] = '\0';
+        (new BAlert(OSTenSystemResources().String("dialog.clock.title", "OSTen Clock"), text,
+            OSTenSystemResources().String("dialog.ok", "OK")))->Go(NULL);
     }
 };
 
@@ -355,14 +393,24 @@ public:
     {
         SetHighColor(ui_color(B_MENU_BACKGROUND_COLOR));
         FillRect(Bounds());
-        SetHighColor(120, 120, 120);
+        SetHighColor(OSTenSystemResources().Color("color.system_notices.1", rgb_color{120, 120, 120, 255}));
         StrokeLine(BPoint(0, 5), BPoint(0, 21));
-        SetHighColor(24, 24, 24);
-        SetFont(be_plain_font);
-        BString label("Notices");
-        if (fUnread > 0)
-            label.SetToFormat("Notices (%" B_PRId32 ")", fUnread);
-        DrawString(label.String(), BPoint(9, 17));
+        SetHighColor(OSTenSystemResources().Color("color.system_notices.2", rgb_color{24, 24, 24, 255}));
+        BFont font = OSTenSystemResources().Font(
+            "font.system_notices", be_plain_font);
+        SetFont(&font);
+        BString label(OSTenSystemResources().String("notification.notices", "Notices"));
+        if (fUnread > 0) {
+            // Editable strings are data, never printf format strings.
+            BString number;
+            number.SetToFormat("%" B_PRId32, fUnread);
+            label = OSTenSystemResources().String(
+                "notification.notices_count", "Notices ({count})");
+            label.ReplaceAll("{count}", number.String());
+        }
+        DrawString(label.String(), BPoint(
+            OSTenSystemResources().Number("notification.text_left", 9, 0, 60),
+            OSTenSystemResources().Number("notification.text_baseline", 17, 10, 35)));
     }
 
     void MouseDown(BPoint where) override
@@ -378,27 +426,31 @@ private:
 class NoticesWindow : public BWindow {
 public:
     NoticesWindow(const BMessenger& owner, BRect frame)
-        : BWindow(frame, "Notification Center", B_TITLED_WINDOW,
+        : BWindow(frame, OSTenSystemResources().String(
+                "notification.title", "Notification Center"), B_TITLED_WINDOW,
             B_NORMAL_WINDOW_FEEL, B_NOT_RESIZABLE | B_NOT_ZOOMABLE),
         fOwner(owner), fList(NULL)
     {
         BView* background = new BView(Bounds(), "Notices",
             B_FOLLOW_ALL, B_WILL_DRAW);
-        background->SetViewColor(242, 242, 238);
+        background->SetViewColor(OSTenSystemResources().Color("color.system_notifications_window.1", rgb_color{242, 242, 238, 255}));
         AddChild(background);
-        fList = new BListView(BRect(12, 12, Bounds().right - 34,
-            Bounds().bottom - 60), "Recent notifications",
-            B_SINGLE_SELECTION_LIST, B_FOLLOW_ALL);
-        fList->SetViewColor(255, 255, 255);
-        fList->SetInvocationMessage(new BMessage('osnd'));
-        background->AddChild(new BScrollView("Notice history", fList,
-            B_FOLLOW_ALL, 0, false, true));
-        background->AddChild(new BButton(BRect(14, Bounds().bottom - 42,
-            118, Bounds().bottom - 14), "Clear", "Clear All",
-            new BMessage(kOSTenClearNotices)));
-        background->AddChild(new BButton(BRect(Bounds().right - 166,
-            Bounds().bottom - 42, Bounds().right - 14, Bounds().bottom - 14),
-            "Test", "Test Notification", new BMessage(kOSTenTestNotice)));
+        // System notifications use the same resource-described native
+        // controls as Finder dialogs and third-party OSTen applications.
+        const OSTenDialogAction actions[] = {
+            {"notices.open", 'osnd'},
+            {"notices.clear", kOSTenClearNotices},
+            {"notices.test", kOSTenTestNotice}
+        };
+        OSTenDialogControls controls = OSTenCreateDialogControls(
+            background, OSTenSystemResources(), "notification.center",
+            actions, sizeof(actions) / sizeof(actions[0]));
+        OSTenDialogControls::const_iterator list = controls.find("history");
+        if (list != controls.end()
+            && strcmp(OSTenSystemResources().String(
+                "notification.center.control.history.type", ""),
+                "list") == 0)
+            fList = static_cast<BListView*>(list->second);
     }
 
     bool QuitRequested() override
@@ -415,12 +467,17 @@ public:
             return;
         }
         if (message->what == 'osnd') {
+            if (fList == NULL)
+                return;
             int32 index = fList->CurrentSelection();
             if (index >= 0 && (size_t)index < fDisplayed.size()) {
                 const OSTenNotice& n = fDisplayed[index];
                 (new BAlert(n.title.String(),
-                    n.content.IsEmpty() ? "No additional details."
-                    : n.content.String(), "OK"))->Go(NULL);
+                    n.content.IsEmpty()
+                        ? OSTenSystemResources().String("notification.details_empty",
+                            "No additional details.")
+                        : n.content.String(),
+                    OSTenSystemResources().String("dialog.ok", "OK")))->Go(NULL);
             }
             return;
         }
@@ -429,6 +486,8 @@ public:
 
     void SetEntries(const std::vector<OSTenNotice>& notices)
     {
+        if (fList == NULL)
+            return;
         fDisplayed.assign(notices.rbegin(), notices.rend());
         while (fList->CountItems() > 0)
             delete fList->RemoveItem((int32)0);
@@ -437,15 +496,21 @@ public:
             struct tm local;
             localtime_r(&n.when, &local);
             char when[32];
-            strftime(when, sizeof(when), "%I:%M %p", &local);
+            strftime(when, sizeof(when),
+                OSTenSystemResources().String("notification.time_format",
+                    "%I:%M %p"), &local);
             BString text(when);
-            text << "  " << n.title;
+            text << OSTenSystemResources().String(
+                "notification.time_title_separator", "  ") << n.title;
             if (!n.content.IsEmpty())
-                text << " - " << n.content;
+                text << OSTenSystemResources().String(
+                    "notification.title_content_separator", " - ")
+                    << n.content;
             fList->AddItem(new BStringItem(text.String()));
         }
         if (fDisplayed.empty()) {
-            BStringItem* empty = new BStringItem("No notifications yet.");
+            BStringItem* empty = new BStringItem(OSTenSystemResources().String(
+                "notification.empty", "No notifications yet."));
             empty->SetEnabled(false);
             fList->AddItem(empty);
         }

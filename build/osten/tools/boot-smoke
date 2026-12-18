@@ -20,17 +20,52 @@ rm -f "$monitor" "$qmp"
 command -v qemu-system-x86_64 >/dev/null
 command -v socat >/dev/null
 
-printf 'qemu-system-x86_64 -m 2048 -smp 2 -snapshot -drive file=%s,format=raw,if=ide -vga std -display none -usb -device usb-tablet -qmp unix:%s,server=on,wait=off -monitor unix:%s,server=on,wait=off -serial file:%s -no-reboot\n' \
-	"$image" "$qmp" "$monitor" "$output/serial.log" > "$output/command.txt"
-
-qemu-system-x86_64 \
-	-m 2048 -smp 2 -snapshot \
-	-drive "file=$image,format=raw,if=ide" \
-	-vga std -display none -usb -device usb-tablet \
-	-qmp "unix:$qmp,server=on,wait=off" \
-	-monitor "unix:$monitor,server=on,wait=off" \
-	-serial "file:$output/serial.log" \
-	-no-reboot > "$output/qemu.log" 2>&1 &
+# Keep standard preview runs disposable. ResEdit round trips may opt in
+# to a second file that survives this QEMU process and can be booted again.
+disk=$image
+format=raw
+snapshot=(-snapshot)
+if [ -n "${OSTEN_WRITABLE_OVERLAY:-}" ]; then
+	command -v qemu-img >/dev/null
+	command -v python3 >/dev/null
+	if [ -L "$OSTEN_WRITABLE_OVERLAY" ]; then
+		echo 'Refusing a symbolic-link overlay' >&2
+		exit 2
+	fi
+	disk=$(realpath -m "$OSTEN_WRITABLE_OVERLAY")
+	if [ "$disk" = "$image" ] || [ "$disk" -ef "$image" ] \
+		|| [[ "$disk" != *.qcow2 || "$disk" == *,* || "$image" == *,* ]]; then
+		echo 'Use a distinct disposable .qcow2 overlay path without commas' >&2
+		exit 2
+	fi
+	if [ ! -e "$disk" ]; then
+		qemu-img create -f qcow2 -F raw -b "$image" "$disk"
+	fi
+	test -f "$disk"
+	qemu-img info -f qcow2 --output=json "$disk" | python3 -c '
+import json, os, sys
+info = json.load(sys.stdin)
+extra = info.get("format-specific", {}).get("data", {})
+if (info.get("format") != "qcow2" or extra.get("data-file")
+        or info.get("backing-filename-format") != "raw"
+        or os.path.realpath(info.get("full-backing-filename", "")) != sys.argv[1]):
+    sys.exit("Overlay is not backed exclusively by the expected raw preview")
+' "$image"
+	format=qcow2
+	snapshot=()
+fi
+qemu=(
+	qemu-system-x86_64 -m 2048 -smp 2 "${snapshot[@]}"
+	-drive "file=$disk,format=$format,if=ide"
+	-vga std -display none -usb -device usb-tablet
+	-qmp "unix:$qmp,server=on,wait=off"
+	-monitor "unix:$monitor,server=on,wait=off"
+	-serial "file:$output/serial.log"
+	-no-reboot
+)
+printf '%q ' "${qemu[@]}" > "$output/command.txt"
+printf '\n' >> "$output/command.txt"
+"${qemu[@]}" > "$output/qemu.log" 2>&1 &
 qemu_pid=$!
 trap 'kill "$qemu_pid" 2>/dev/null || true; wait "$qemu_pid" 2>/dev/null || true; rm -f "$monitor" "$qmp"' EXIT
 
@@ -47,15 +82,68 @@ done
 test -S "$monitor"
 sleep "${OSTEN_BOOT_WAIT_SECONDS:-180}"
 kill -0 "$qemu_pid"
-printf 'screendump %s\nsendkey ret\n' "$output/welcome.ppm" \
-	| socat -T 5 - "UNIX-CONNECT:$monitor" > "$output/monitor.log"
+if [ "${OSTEN_RESEDIT_RESTARTED:-0}" != 1 ]; then
+    printf 'screendump %s\nsendkey ret\n' "$output/welcome.ppm" \
+        | socat -T 5 - "UNIX-CONNECT:$monitor" > "$output/monitor.log"
+else
+    # A live-system boot may show Welcome again, but do not send an
+    # unconditional Return into an already running Finder desktop.
+    printf 'screendump %s\n' "$output/welcome.ppm" \
+        | socat -T 5 - "UNIX-CONNECT:$monitor" > "$output/monitor.log"
+    test -s "$output/welcome.ppm"
+    welcome=$(tesseract "$output/welcome.ppm" stdout --psm 11 2>/dev/null)
+    if grep -qi 'Welcome' <<< "$welcome" && grep -qi 'Try it out' <<< "$welcome"; then
+        printf 'sendkey ret\n' | socat -T 5 - "UNIX-CONNECT:$monitor" >> "$output/monitor.log"
+    fi
+fi
 test -s "$output/welcome.ppm"
 sleep "${OSTEN_DESKTOP_WAIT_SECONDS:-90}"
 kill -0 "$qemu_pid"
 printf 'screendump %s\n' "$output/screenshot.ppm" \
 	| socat -T 10 - "UNIX-CONNECT:$monitor" >> "$output/monitor.log"
 test -s "$output/screenshot.ppm"
-if [ "${OSTEN_TRANSFER_TESTS:-0}" = 1 ]; then
+if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ]; then
+    if [ -z "${OSTEN_WRITABLE_OVERLAY:-}" ]; then
+        echo 'Native ResEdit write acceptance requires a disposable writable overlay' >&2
+        exit 2
+    fi
+    if [ "${OSTEN_RESEDIT_RESTARTED:-0}" = 1 ]; then
+        python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-restarted
+        test -s "$output/resedit-finder-rename-after-boot.ppm"
+    else
+        python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-open
+        test -s "$output/resedit-file-panel.ppm"
+        test -s "$output/resedit-browser.ppm"
+        test -s "$output/resedit-guest-shutdown.json"
+        # The guest requested shutdown and QMP confirmed it. Wait for the
+        # process to exit cleanly before opening the same overlay again.
+        for ((attempt = 0; attempt < 30; attempt++)); do
+            if ! kill -0 "$qemu_pid" 2>/dev/null; then
+                break
+            fi
+            sleep 1
+        done
+        if kill -0 "$qemu_pid" 2>/dev/null; then
+            echo 'QEMU did not exit after native guest shutdown' >&2
+            exit 1
+        fi
+        wait "$qemu_pid"
+        trap - EXIT
+        rm -f "$monitor" "$qmp"
+        # Preserve the first boot's screenshots and stage. Verify the
+        # installed label in a separate QEMU process using only this overlay.
+        if ! OSTEN_RESEDIT_RESTARTED=1 bash "$0" "$image" "$output/restarted"; then
+            test ! -s "$output/restarted/resedit-stage.txt" || \
+                cp "$output/restarted/resedit-stage.txt" "$output/resedit-stage.txt"
+            test ! -s "$output/restarted/resedit-error.txt" || \
+                cp "$output/restarted/resedit-error.txt" "$output/resedit-error.txt"
+            exit 1
+        fi
+        cp "$output/restarted/resedit-stage.txt" "$output/resedit-stage.txt"
+        echo "Saved Finder resource write and clean-boot screenshots to $output"
+        exit 0
+    fi
+elif [ "${OSTEN_TRANSFER_TESTS:-0}" = 1 ]; then
 	python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output"
 	test -s "$output/context-menu.ppm"
 	test -s "$output/transfer-tests.ppm"

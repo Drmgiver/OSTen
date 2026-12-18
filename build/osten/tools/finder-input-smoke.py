@@ -4,23 +4,68 @@
 import csv
 import io
 import json
+import os
 from pathlib import Path
 import socket
 import subprocess
 import sys
 import time
+
+def normalized(text):
+    return ''.join(character for character in text.lower()
+        if character.isalnum())
+
+
+def resedit_chooser(content):
+    text = normalized(content)
+    return ('resourceeditoropen' in text and 'name' in text
+        and ('size' in text or 'modified' in text))
+
+
+def resedit_browser(content):
+    text = normalized(content)
+    return ('resourceeditoropen' not in text and (
+        'reseditresourcetypes' in text or 'nofileopened' in text
+        or ('ostenreseditresourcet' in text
+            and 'doubleclickaresourcetypetobrowseitscontents' in text)))
+
+
+def finder_text_entries(content):
+    text = normalized(content)
+    return ('textresources' in text
+        and 'doubleclickaresourcetoopenitseditor' in text)
+
+
+def test_resedit_recognition():
+    # OCR captured after actual launch in preview run 47685512325.
+    chooser = ("OSTen +] Applications a Name 2 | Date Modified "
+        "= Resource Editor: Open = =H OSTen Ht Resavece Editor "
+        "12/06/2026 o Name Sie Modified _packages Applications data")
+    browser = "OSTen ResEdit — Resource Types\nNo file opened"
+    assert resedit_chooser(chooser) and not resedit_browser(chooser)
+    assert resedit_browser(browser) and not resedit_chooser(browser)
+    assert not resedit_chooser("Applications Name Date Modified Resource Editor")
+    assert not resedit_chooser("Resource Editor: Open")
+    assert not resedit_browser(chooser + " " + browser)
+    assert not resedit_browser("Finder Open Cancel")
+    truncated = ("JS =a i Of OSTen ResEdit — Resource T... © OSTen Ht "
+        "Double-click a resource type to browse its contents Es — Ti")
+    assert resedit_browser(truncated)
+    assert not resedit_browser(chooser + " " + truncated)
+    assert not resedit_browser("OSTen ResEdit — Resource T")
+    assert finder_text_entries("TEXT — Resources\nDouble-click a resource to open its editor")
+    assert not finder_text_entries("Finder — Resource Types")
+    print("ResEdit screen-recognition fixtures passed")
+
+
+if sys.argv[1:] == ['--test-resedit-recognition']:
+    test_resedit_recognition()
+    raise SystemExit(0)
+
+
 from PIL import Image
 
-monitor, output = sys.argv[1:3]
-mode = sys.argv[3] if len(sys.argv) > 3 else 'test'
-output = Path(output)
-width, height = Image.open(output / 'screenshot.ppm').size
-connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-connection.settimeout(15)
-connection.connect(monitor)
-stream = connection.makefile('rwb', buffering=0)
-json.loads(stream.readline())  # QMP greeting
-
+qmp_events = []
 
 def command(name, arguments=None):
     request = {'execute': name}
@@ -29,20 +74,26 @@ def command(name, arguments=None):
     stream.write(json.dumps(request).encode() + b'\n')
     while True:
         response = json.loads(stream.readline())
+        if 'event' in response:
+            qmp_events.append(response)
+            continue
         if 'error' in response:
             raise RuntimeError(response['error'])
         if 'return' in response:
             return response['return']
 
 
-command('qmp_capabilities')
 
 
-def click(x, y, button='left'):
+def move_pointer(x, y):
     command('input-send-event', {'events': [
         {'type': 'abs', 'data': {'axis': 'x', 'value': round(x * 32767 / (width - 1))}},
         {'type': 'abs', 'data': {'axis': 'y', 'value': round(y * 32767 / (height - 1))}},
     ]})
+
+
+def click(x, y, button='left'):
+    move_pointer(x, y)
     time.sleep(0.3)
     command('input-send-event', {'events': [
         {'type': 'btn', 'data': {'down': True, 'button': button}},
@@ -55,10 +106,8 @@ def click(x, y, button='left'):
 
 
 def double_click(x, y):
-    command('input-send-event', {'events': [
-        {'type': 'abs', 'data': {'axis': 'x', 'value': round(x * 32767 / (width - 1))}},
-        {'type': 'abs', 'data': {'axis': 'y', 'value': round(y * 32767 / (height - 1))}},
-    ]})
+    move_pointer(x, y)
+    time.sleep(0.3)
     for _ in range(2):
         command('input-send-event', {'events': [
             {'type': 'btn', 'data': {'down': True, 'button': 'left'}},
@@ -80,37 +129,651 @@ def screenshot(name):
     command('screendump', {'filename': str(output / f'{name}.ppm')})
 
 
-def locate_text(image_path, target, min_top=60):
-    image = Image.open(image_path).convert('RGB')
-    scaled = image.resize((image.width * 3, image.height * 3),
-        Image.Resampling.NEAREST)
+def recognize(image_path, layout='11', tsv=False, box=None):
+    with Image.open(image_path) as source:
+        image = source.convert('RGB')
+        if box is not None:
+            image = image.crop(box)
+        scaled = image.resize((image.width * 3, image.height * 3),
+            Image.Resampling.NEAREST)
     data = io.BytesIO()
     scaled.save(data, format='PNG')
-    result = subprocess.run(
-        ['tesseract', 'stdin', 'stdout', '--psm', '11', 'tsv'],
-        input=data.getvalue(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        check=True)
-    rows = csv.DictReader(io.StringIO(result.stdout.decode()), delimiter='\t')
-    target = ''.join(character for character in target.lower()
-        if character.isalnum())
+    args = ['tesseract', 'stdin', 'stdout', '--psm', layout]
+    if tsv:
+        args.append('tsv')
+    result = subprocess.run(args, input=data.getvalue(),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=20)
+    return result.stdout.decode()
+
+
+def locate_text(image_path, target, min_top=60, exact=False, max_top=None,
+        box=None, layout='11'):
+    rows = csv.DictReader(io.StringIO(recognize(
+        image_path, layout=layout, tsv=True, box=box)),
+        delimiter='\t')
+    words = [row for row in rows if row['text'].strip()]
+    target = normalized(target)
+    lines = {}
+    for word in words:
+        group = tuple(word[key] for key in
+            ('page_num', 'block_num', 'par_num', 'line_num'))
+        lines.setdefault(group, []).append(word)
     matches = []
-    for row in rows:
-        text = ''.join(character for character in row['text'].lower()
-            if character.isalnum())
-        if target not in text:
-            continue
-        top = int(row['top']) / 3
-        if top < min_top:
-            continue
-        confidence = float(row['conf'])
-        x = (int(row['left']) + int(row['width']) / 2) / 3
-        y = (int(row['top']) + int(row['height']) / 2) / 3
-        matches.append((top, confidence, x, y))
+    for line in lines.values():
+        for start, first in enumerate(line):
+            top = int(first['top']) / 3 + (box[1] if box else 0)
+            if top < min_top or (max_top is not None and top >= max_top):
+                continue
+            text = ''
+            for word in line[start:]:
+                text += normalized(word['text'])
+                if text == target or (not exact and target in text):
+                    confidence = float(first['conf'])
+                    # Click the first on-screen word, not whitespace between.
+                    x = (int(first['left']) + int(first['width']) / 2) / 3
+                    x += box[0] if box else 0
+                    y = top + int(first['height']) / 6
+                    matches.append((top, confidence, x, y))
+                    break
+                if exact and not target.startswith(text):
+                    break
+                if not exact:
+                    break
     if not matches:
-        raise RuntimeError(f'Could not find "{target}" in {image_path}')
+        raise RuntimeError(f'Could not find "{target}" in {image_path.name}')
     # A file or folder label is lower in the window than menu and title text.
     _, _, x, y = max(matches, key=lambda item: (item[0], item[1]))
     return round(x), round(y)
+
+
+def resedit_stage(stage):
+    # The workflow surfaces this file even if screenshot download is unavailable.
+    (output / 'resedit-stage.txt').write_text(stage + '\n')
+    print(f'ResEdit smoke: {stage}', flush=True)
+
+
+def wait_for_screen(name, predicate, attempts=6):
+    image = output / f'{name}.ppm'
+    for _ in range(attempts):
+        screenshot(name)
+        recognized = recognize(image)
+        (output / f'{name}.txt').write_text(recognized)
+        if predicate(recognized):
+            return image
+        time.sleep(2)
+    excerpt = ' '.join(recognized.split())[:230]
+    raise RuntimeError(f'Unexpected {name} screen; OCR: {excerpt or "(empty)"}')
+
+
+def chooser_geometry(image, directory=None):
+    x, y = locate_text(image, 'Resource Editor: Open', exact=True)
+    # The title anchors OSTen's native chooser chrome. Read its two
+    # headings as separate lines so rules, icons, and dates cannot
+    # distract OCR or let a background Finder window qualify.
+    def area(left, top, right, bottom):
+        return (max(0, x + left), max(0, y + top),
+            min(width, x + right), min(height, y + bottom))
+
+    # Exclude the sort arrow and the first row, which moves while scrolling.
+    name = recognize(image, layout='7', box=area(-3, 72, 50, 87))
+    modified = recognize(image, layout='7', box=area(240, 72, 320, 87))
+    if normalized(name) != 'name' or normalized(modified) != 'modified':
+        raise RuntimeError(
+            f'Native file panel headings not found: {name.strip()!r}, '
+            f'{modified.strip()!r}')
+
+    if directory is not None:
+        breadcrumb = recognize(image, layout='7', box=area(-9, 38, 83, 64))
+        if normalized(breadcrumb) != normalized(directory):
+            raise RuntimeError(f'Expected chooser directory {directory!r}, got {breadcrumb.strip()!r}')
+    return x, y, area(-10, 86, 152, 218)
+
+
+def locate_chooser_row(image, rows, target, required):
+    target_xy = locate_text(image, target, exact=True, box=rows, layout='11')
+    for label in required:
+        _, witness_y = locate_text(image, label, exact=True, box=rows, layout='11')
+        if abs(target_xy[1] - witness_y) < 8:
+            raise RuntimeError(f'Chooser target {target!r} shares its row with {label!r}')
+    return target_xy
+
+
+def locate_chooser_target(image, target, required):
+    _, _, rows = chooser_geometry(image)
+    return locate_chooser_row(image, rows, target, required)
+
+
+def chooser_viewport(image, rows):
+    with Image.open(image) as screen:
+        return screen.crop(rows).tobytes()
+
+
+def wheel_down_at(x, y):
+    move_pointer(x, y)
+    time.sleep(0.3)
+    for down in (True, False):
+        command('input-send-event', {'events': [
+            {'type': 'btn', 'data': {'down': down, 'button': 'wheel-down'}},
+        ]})
+        time.sleep(0.12)
+    move_pointer(width - 64, height // 2)
+    time.sleep(0.6)
+
+
+def find_in_system_chooser():
+    move_pointer(width - 64, height // 2)
+    time.sleep(0.5)
+    name = 'resedit-system-folder'
+    screenshot(name)
+    image = output / f'{name}.ppm'
+    x, y, rows = chooser_geometry(image, 'System Folder')
+    try:
+        return locate_chooser_row(image, rows, 'Finder', ())
+    except RuntimeError:
+        # Find the known visible sibling on the initial frame only.
+        locate_chooser_row(image, rows, 'Resources', ())
+
+    before = chooser_viewport(image, rows)
+    changed = False
+    for step in range(1, 5):
+        resedit_stage(f'scroll System Folder chooser ({step}/4)')
+        wheel_down_at(x + 85, y + 131)
+        name = f'resedit-system-folder-scroll-{step}'
+        screenshot(name)
+        image = output / f'{name}.ppm'
+        resedit_stage(f'validate System Folder chooser after scroll {step}')
+        x, y, rows = chooser_geometry(image, 'System Folder')
+        if chooser_viewport(image, rows) == before:
+            continue
+        changed = True
+        try:
+            return locate_chooser_row(image, rows, 'Finder', ())
+        except RuntimeError:
+            pass
+    (output / 'resedit-system-folder-scroll.txt').write_text(recognize(image))
+    if not changed:
+        raise RuntimeError('System Folder chooser viewport did not move after four scroll events')
+    raise RuntimeError('Exact Finder row was not found after scrolling System Folder')
+
+
+def finder_catalog_geometry(image):
+    # At the preview's stock geometry, whole-frame OCR can merge the active
+    # title with the open Finder window behind it. Validate three independent
+    # regions in the native ResEdit window before acting on its list.
+    x, y = locate_text(image, 'Finder Resource Types', min_top=0,
+        exact=True, box=(110, 54, 267, 71), layout='7')
+    caption = normalized(recognize(image, box=(318, 94, 376, 119), layout='7'))
+    hint = normalized(recognize(image, box=(101, 123, 411, 147), layout='7'))
+    if caption != 'finder' or hint != 'doubleclickaresourcetypetobrowseitscontents':
+        raise RuntimeError(f'Unexpected installed Finder catalog caption or hint: {caption}, {hint}')
+    # Use the label column, not the duplicate emblem at its left. Include
+    # the entire scrolling client area and exclude the scrollbar/footer.
+    return x, y, (max(0, x + 22), y + 87,
+        min(width, x + 96), min(height, y + 499))
+
+
+def wait_for_finder_catalog():
+    name = 'resedit-finder-types'
+    image = output / f'{name}.ppm'
+    move_pointer(width - 64, height // 2)
+    time.sleep(0.5)
+    for _ in range(6):
+        screenshot(name)
+        try:
+            finder_catalog_geometry(image)
+        except RuntimeError as error:
+            failure = str(error)
+            time.sleep(2)
+        else:
+            return image
+    (output / f'{name}.txt').write_text(recognize(image))
+    raise RuntimeError(f'Could not verify installed Finder resource types: {failure}')
+
+
+def find_finder_text_type(image):
+    # Finder has more type groups than the default viewport fits. Scroll
+    # the native list rather than assuming TEXT is initially on-screen.
+    for step in range(7):
+        resedit_stage(f'validate installed Finder Resource Types (scroll {step})')
+        x, y, column = finder_catalog_geometry(image)
+        try:
+            return locate_text(image, 'TEXT', exact=True, box=column, layout='11')
+        except RuntimeError:
+            if step == 6:
+                break
+        resedit_stage(f'scroll installed Finder Resource Types ({step + 1}/6)')
+        wheel_down_at(x + 120, y + 190)
+        name = f'resedit-finder-types-scroll-{step + 1}'
+        screenshot(name)
+        image = output / f'{name}.ppm'
+    raise RuntimeError('Finder TEXT resource type did not become visible')
+
+
+def finder_rename_entry(image):
+    # Exact installed TEXT list and row identity from the green guest
+    # evidence. Do not accept the generic list behind another window.
+    locate_text(image, 'TEXT Resources', min_top=0, exact=True,
+        box=(150, 86, 258, 104), layout='7')
+    hint = normalized(recognize(image, box=(132, 114, 430, 140), layout='7'))
+    if hint != 'doubleclickaresourcetoopenitseditor':
+        raise RuntimeError('Unexpected Finder TEXT entries hint')
+    x, y = locate_text(image, 'label.context.rename', exact=True,
+        box=(206, 225, 395, 246), layout='7')
+    identity = normalized(recognize(image, box=(206, 247, 405, 268), layout='7'))
+    if identity != 'textresourceid214012b4':
+        raise RuntimeError(f'Unexpected Finder Rename resource ID: {identity}')
+    return x, y
+
+
+def finder_rename_editor(image, expected_value):
+    # Stock inspector geometry (editor.window = 70,65,1025,700).
+    # Assert the actual target, key and value before typing or saving.
+    # After Owner unlock, Finder can overlap a still-visible inspector.
+    # ResEdit publishes only File, so require its foreground native menu.
+    menus = normalized(recognize(image, box=(78, 0, 268, 25), layout='7'))
+    if menus != 'file':
+        raise RuntimeError(f'ResEdit is not the active native application: {menus}')
+    title = locate_text(image, 'OSTen Resource Editor', min_top=0,
+        exact=True, box=(90, 42, 320, 65), layout='7')
+    target = normalized(recognize(image, box=(192, 74, 687, 109), layout='7'))
+    key_text = normalized(recognize(image, box=(487, 148, 1009, 167), layout='7'))
+    value = normalized(recognize(image, box=(487, 184, 1009, 202), layout='7'))
+    if target != 'finder' or key_text != 'labelcontextrename' or value != normalized(expected_value):
+        raise RuntimeError(f'Unexpected Finder Rename inspector: {target}, {key_text}, {value}')
+    save = locate_text(image, 'Save', exact=True,
+        box=(939, 81, 987, 102), layout='7')
+    return title, save
+
+
+def wait_for_recognized(name, validate, attempts=6):
+    image = output / f'{name}.ppm'
+    for _ in range(attempts):
+        screenshot(name)
+        try:
+            return validate(image)
+        except RuntimeError as error:
+            failure = str(error)
+            time.sleep(2)
+    (output / f'{name}.txt').write_text(recognize(image))
+    raise RuntimeError(f'{name}: {failure}')
+
+
+# The fixture changes only this one installed user-facing label, never its key.
+FINDER_RENAME_PROBE = 'renameprobe'
+
+
+def type_finder_value(value, name):
+    click(600, 196)
+    key('alt-a')
+    for letter in value:
+        key(letter)
+    move_pointer(width - 64, height // 2)
+    return wait_for_recognized(name,
+        lambda image: finder_rename_editor(image, value))
+
+
+def verify_finder_status(image, value, expected):
+    result = finder_rename_editor(image, value)
+    status = normalized(recognize(image, box=(83, 654, 1013, 679), layout='7'))
+    if status != normalized(expected):
+        raise RuntimeError(f'Expected inspector status {expected!r}, saw: {status}')
+    return result
+
+
+def covered_finder_text_list(image):
+    # After closing the inspector, the already-open System Folder can
+    # cover the TEXT list's title and Rename row. Identify the exact
+    # obstruction, then witness an exposed stable row and a blank part
+    # of the list's noninteractive header before raising it.
+    fields = (
+        ('System Folder', (83, 42, 173, 56)),
+        ('label.context.select_all', (206, 481, 450, 500)),
+        ('TEXT resource [ID 025b1892]', (206, 500, 450, 518)),
+        ('label.context.arrange_name', (206, 547, 450, 565)),
+    )
+    for label, box in fields:
+        if normalized(recognize(image, box=box, layout='7')) != normalized(label):
+            raise RuntimeError(f'Expected covered Finder TEXT witness: {label}')
+    with Image.open(image) as source:
+        blank = source.convert('RGB').crop((608, 115, 633, 135))
+        if blank.getextrema() != ((238, 238), (238, 238), (236, 236)):
+            raise RuntimeError('Finder TEXT header is not safely exposed')
+    return 620, 124
+
+
+def prepare_finder_reopen_list(image):
+    try:
+        finder_rename_entry(image)
+    except RuntimeError:
+        return covered_finder_text_list(image)
+    return None
+
+
+def reopen_finder_rename(title, expected, prefix, may_be_covered=False):
+    # Verify the same installed key and resource ID again. This closes the
+    # prior editor, so the value must be freshly loaded, not a dirty field.
+    click(76, title[1])
+    move_pointer(width - 64, height // 2)
+    if may_be_covered:
+        raise_at = wait_for_recognized(prefix + '-before-raise',
+            prepare_finder_reopen_list)
+        if raise_at is not None:
+            click(*raise_at)
+            move_pointer(width - 64, height // 2)
+    xy = wait_for_recognized(prefix + '-list', finder_rename_entry)
+    double_click(*xy)
+    move_pointer(width - 64, height // 2)
+    return wait_for_recognized(prefix + '-editor',
+        lambda image: finder_rename_editor(image, expected))
+
+
+def verify_locked_finder_rename(entries):
+    # This is deliberately a denied write on the isolated preview.
+    resedit_stage('locate exact Finder Rename TEXT entry and stable ID')
+    double_click(*finder_rename_entry(entries))
+    move_pointer(width - 64, height // 2)
+    resedit_stage('verify installed Finder Rename inspector')
+    wait_for_recognized('resedit-finder-rename-editor',
+        lambda image: finder_rename_editor(image, 'Rename...'))
+    resedit_stage('type distinctive replacement into the locked inspector')
+    _, save = type_finder_value('lockedprobe', 'resedit-finder-rename-typed')
+    resedit_stage('verify Save is denied while System Folder is locked')
+    click(*save)
+    move_pointer(width - 64, height // 2)
+    title, _ = wait_for_recognized('resedit-finder-rename-locked',
+        lambda image: verify_finder_status(image, 'lockedprobe',
+            "Unlock the System Folder in Finder's Special menu first."))
+    resedit_stage('close denied inspector and reopen original Finder Rename entry')
+    reopen_finder_rename(title, 'Rename...', 'resedit-finder-rename-unchanged')
+    resedit_stage('Finder Rename locked save denied; original value reopened')
+
+
+def finder_special(image):
+    # Only Finder exposes these four menus. Require them before choosing the
+    # Owner control; clicking a background window must not count as unlock.
+    menus = normalized(recognize(image, box=(78, 0, 268, 25), layout='7'))
+    if menus != 'fileeditviewspecial':
+        raise RuntimeError(f'Finder menus are not active: {menus}')
+    return locate_text(image, 'Special', min_top=0, max_top=25, exact=True,
+        box=(200, 0, 265, 25), layout='7')
+
+
+def native_alert_frames(image):
+    # OSTen's native BAlert draws a single black perimeter around a
+    # light-grey modal box. Both Finder and System create their confirmation
+    # from application loopers, so BAlert::AlertPosition centers it on the
+    # screen horizontally. Locate the real perimeter rather than assuming
+    # the same height for a one-line and three-line confirmation.
+    with Image.open(image) as source:
+        screen = source.convert('RGB')
+    w, h = screen.size
+    px = screen.load()
+    center = w // 2
+    black = (0, 0, 0)
+    for top in range(60, min(h // 2, 400)):
+        if px[center, top] != black:
+            continue
+        left = center
+        right = center
+        while left > 0 and px[left - 1, top] == black:
+            left -= 1
+        while right + 1 < w and px[right + 1, top] == black:
+            right += 1
+        if not 250 <= right - left <= 600 or abs(left + right - 2 * center) > 8:
+            continue
+        # Stock alert's light border and grey panel distinguish it from
+        # an ordinary application frame. Reject incomplete/occluded edges.
+        if px[left + 1, top + 1] != (255, 255, 255):
+            continue
+        if px[center, top + 2] != (216, 216, 216):
+            continue
+        for bottom in range(top + 1, min(h, top + 250)):
+            if px[left, bottom] != black or px[right, bottom] != black:
+                break
+            if bottom - top >= 75 and all(
+                    px[x, bottom] == black for x in range(left, right + 1)):
+                yield left, top, right, bottom
+                break
+
+
+def alert_buttons(image, positive, negative, witness):
+    # Require the actual centered native alert perimeter, its own exact
+    # message and both isolated labels. The whole framebuffer contains
+    # other overlapping windows and button outlines that confuse sparse OCR.
+    matches = []
+    for left, top, right, bottom in native_alert_frames(image):
+        body_box = (left + 62, top + 13, right - 18, bottom - 52)
+        buttons = (left + 62, bottom - 39, right - 14, bottom - 20)
+        body = normalized(recognize(image, box=body_box, layout='6'))
+        if body != normalized(witness):
+            continue
+        row = normalized(recognize(image, box=buttons, layout='7'))
+        if row != normalized(negative + ' ' + positive):
+            continue
+        try:
+            yes = locate_text(image, positive, exact=True, min_top=100,
+                box=buttons, layout='7')
+            no = locate_text(image, negative, exact=True, min_top=100,
+                box=buttons, layout='7')
+        except RuntimeError:
+            continue
+        if yes[0] > no[0] and abs(yes[1] - no[1]) <= 8:
+            matches.append(yes)
+    if len(matches) != 1:
+        raise RuntimeError(f'Expected one native confirmation with exact question and buttons: {witness}')
+    return matches[0]
+
+
+def shutdown_confirmation(image):
+    witness = 'Shut down OSTen now? Save your work first.'
+    try:
+        return alert_buttons(image, 'Shut Down', 'Cancel', witness)
+    except RuntimeError:
+        pass
+    # The short System alert may begin behind the global menu. In that
+    # case verify its visible perimeter and its own words, never a menu
+    # item or a loose OCR match elsewhere in the framebuffer.
+    with Image.open(image) as source:
+        screen = source.convert('RGB')
+    w, h = screen.size
+    if w < 400 or h < 125:
+        raise RuntimeError('No visible native shutdown confirmation')
+    px = screen.load()
+    black = (0, 0, 0)
+    left, right = w // 2 - 175, w // 2 + 175
+    if not all(px[x, 25] == (152, 152, 152) for x in (left, w // 2, right)):
+        raise RuntimeError('Shutdown alert is not clipped by the global menu')
+    matches = []
+    for bottom in range(96, 113):
+        if not all(px[x, bottom] == black for x in range(left, right + 1)):
+            continue
+        if not all(px[left, y] == px[right, y] == black
+                and px[left + 1, y] == (255, 255, 255)
+                and px[right - 1, y] == (156, 156, 156)
+                for y in range(26, bottom - 1)):
+            continue
+        if not all(px[x, bottom - 1] == (156, 156, 156)
+                for x in range(left + 1, right)):
+            continue
+        question = (left + 60, bottom - 72, right - 20, bottom - 52)
+        cancel = (right - 163, bottom - 38, right - 112, bottom - 22)
+        confirm = (right - 86, bottom - 38, right - 17, bottom - 22)
+        if normalized(recognize(image, box=question, layout='7')) != normalized(witness):
+            continue
+        try:
+            no = locate_text(image, 'Cancel', exact=True, min_top=25,
+                box=cancel, layout='7')
+            yes = locate_text(image, 'Shut Down', exact=True, min_top=25,
+                box=confirm, layout='7')
+        except RuntimeError:
+            continue
+        if yes[0] > no[0] and abs(yes[1] - no[1]) <= 8:
+            matches.append(yes)
+    if len(matches) != 1:
+        raise RuntimeError('Expected exact native shutdown question and buttons')
+    return matches[0]
+
+
+def finder_unlocked_folder(image):
+    # The Owner confirmation opens a stock Finder icon-view window at
+    # (55, 38). Its very short native title tab is surrounded by grip
+    # marks and window controls, and overlaps the Resource Editor title.
+    # Read the title as its own line, then require three distinct installed
+    # objects in the foreground folder. A background inspector, root disk
+    # window, or still-open confirmation cannot satisfy these witnesses.
+    finder_special(image)
+    fields = (
+        ('System Folder', (83, 42, 173, 56)),
+        ('Finder', (376, 116, 431, 137)),
+        ('System', (377, 204, 430, 224)),
+        ('Resources', (184, 204, 246, 224)),
+    )
+    for expected, box in fields:
+        actual = normalized(recognize(image, box=box, layout='7'))
+        if actual != normalized(expected):
+            raise RuntimeError(f'Expected unlocked System Folder {expected!r}: {actual}')
+    return True
+
+
+def verify_unlocked_finder_rename():
+    resedit_stage('activate Finder for intentional Owner unlock')
+    double_click(width - 56, 75)
+    move_pointer(width - 64, height // 2)
+    wait_for_recognized('resedit-finder-default-root', finder_special)
+    verify_finder_context_label('Rename...', 'resedit-finder-default-context-label',
+        output / 'resedit-finder-default-root.ppm')
+    special = wait_for_recognized('resedit-finder-special-menu-bar', finder_special)
+    click(*special)
+    resedit_stage('locate System Folder Access in the opened Special menu')
+    def access_menu(image):
+        content = normalized(recognize(image, box=(180, 25, 560, 205)))
+        if 'emptytrash' not in content or 'systemfolderaccess' not in content:
+            raise RuntimeError('Expected native Finder Special menu')
+        return locate_text(image, 'System Folder Access', exact=True,
+            min_top=25, max_top=205, box=(180, 25, 560, 205))
+    access = wait_for_recognized('resedit-finder-special-menu', access_menu)
+    click(*access)
+    resedit_stage('confirm Owner unlock in the native Finder dialog')
+    unlock = wait_for_recognized('resedit-finder-unlock-dialog',
+        lambda image: alert_buttons(image, 'Unlock', 'Keep Locked',
+            'Owner: Unlock the System Folder for changes in Finder? '
+            'System files affect startup and stability. Finder will '
+            'lock it again when restarted.'))
+    click(*unlock)
+    move_pointer(width - 64, height // 2)
+
+    resedit_stage('verify Finder opened the unlocked System Folder')
+    wait_for_recognized('resedit-finder-unlocked-folder', finder_unlocked_folder)
+
+    # The inspector is wider than Finder's stock folder windows. Confirm
+    # its exposed Save button before raising it via the blank preview pane.
+    inspector = output / 'resedit-finder-unlocked-folder.ppm'
+    locate_text(inspector, 'Save', exact=True,
+        box=(939, 81, 987, 102), layout='7')
+    click(950, 480)
+    move_pointer(width - 64, height // 2)
+    resedit_stage('verify original Rename inspector after Owner unlock')
+    wait_for_recognized('resedit-finder-rename-unlocked',
+        lambda image: finder_rename_editor(image, 'Rename...'))
+    resedit_stage('type and save the Finder Rename replacement')
+    _, save = type_finder_value(FINDER_RENAME_PROBE, 'resedit-finder-rename-owner-typed')
+    click(*save)
+    move_pointer(width - 64, height // 2)
+    resedit_stage('verify successful native Save status')
+    title, _ = wait_for_recognized('resedit-finder-rename-saved',
+        lambda image: verify_finder_status(image, FINDER_RENAME_PROBE,
+            'Saved. Restart the edited app.'))
+    resedit_stage('close and reopen saved Finder Rename under original resource ID')
+    reopen_finder_rename(title, FINDER_RENAME_PROBE,
+        'resedit-finder-rename-saved-reopened', may_be_covered=True)
+    resedit_stage('Finder Rename unlocked save and same-boot reopen passed')
+
+
+def verify_finder_context_label(expected, prefix, root=None):
+    # Open the existing Applications folder's *selection* menu, not the
+    # background menu or the separately-resourced main File menu.
+    if root is None:
+        root = output / 'finder.ppm'
+    finder_special(root)
+    xy = locate_text(root, 'Applications', exact=True,
+        min_top=55, max_top=400, box=(55, 60, 520, 402))
+    click(*xy, button='right')
+    move_pointer(width - 64, height // 2)
+    def context_menu(image):
+        area = (max(0, xy[0] - 8), max(25, xy[1] - 8),
+            min(width, xy[0] + 250), min(height, xy[1] + 175))
+        text = normalized(recognize(image, box=area))
+        for label in ('Open', expected, 'Get Info', 'Move to Trash'):
+            if normalized(label) not in text:
+                raise RuntimeError(f'Expected selection menu {label!r}: {text}')
+        locate_text(image, expected, exact=True, box=area, min_top=25)
+        opposite = FINDER_RENAME_PROBE if expected == 'Rename...' else 'Rename...'
+        try:
+            locate_text(image, opposite, exact=True, box=area, min_top=25)
+        except RuntimeError:
+            return True
+        raise RuntimeError(f'Unexpected opposite label still visible: {opposite}')
+    wait_for_recognized(prefix, context_menu)
+    key('esc')
+
+
+def shutdown_after_save():
+    # Native System menu shutdown, not QMP quit, so the guest unmounts the
+    # writable image. Require QEMU's guest-generated shutdown event.
+    resedit_stage('request clean native shutdown of edited disposable VM')
+    # Use the same proven desktop-disk activation gesture as Owner unlock.
+    double_click(width - 56, 75)
+    move_pointer(width - 64, height // 2)
+    wait_for_recognized('resedit-finder-before-shutdown', finder_special)
+    click(43, 12)
+    def power_menu(image):
+        menu = normalized(recognize(image, box=(0, 25, 280, 155)))
+        if 'aboutosten' not in menu or 'restart' not in menu:
+            raise RuntimeError('Expected native OSTen system menu')
+        return locate_text(image, 'Shut Down', exact=True, min_top=25,
+            box=(0, 25, 280, 155))
+    xy = wait_for_recognized('resedit-system-power-menu', power_menu)
+    click(*xy)
+    xy = wait_for_recognized('resedit-system-shutdown-dialog',
+        shutdown_confirmation)
+    click(*xy)
+    deadline = time.monotonic() + 120
+    connection.settimeout(120)
+    while time.monotonic() < deadline:
+        for event in qmp_events:
+            if event.get('event') == 'SHUTDOWN':
+                data = event.get('data', {})
+                if data.get('guest') is True and data.get('reason') == 'guest-shutdown':
+                    (output / 'resedit-guest-shutdown.json').write_text(
+                        json.dumps(event) + '\n')
+                    resedit_stage('native guest shutdown confirmed by QEMU')
+                    return
+                raise RuntimeError(f'Unexpected shutdown event: {data}')
+        line = stream.readline()
+        if not line:
+            break
+        event = json.loads(line)
+        if 'event' in event:
+            qmp_events.append(event)
+    raise RuntimeError('No guest-generated shutdown event observed')
+
+
+def wait_for_chooser_target(name, target, required=()):
+    # The Open button can be directly under the next window's title tab.
+    # Moving the cursor preserves focus and exposes the entire title.
+    move_pointer(width - 64, height // 2)
+    time.sleep(0.5)
+    image = output / f'{name}.ppm'
+    for _ in range(6):
+        screenshot(name)
+        try:
+            return locate_chooser_target(image, target, required)
+        except RuntimeError as error:
+            failure = str(error)
+            time.sleep(2)
+    recognized = recognize(image)
+    (output / f'{name}.txt').write_text(recognized)
+    raise RuntimeError(f'{failure}; OCR: {" ".join(recognized.split())[:210]}')
 
 
 def open_folder_named(name, source_image):
@@ -119,12 +782,169 @@ def open_folder_named(name, source_image):
     return x, y
 
 
+if len(sys.argv) >= 4 and sys.argv[1] == '--probe-resedit-chooser':
+    image = Path(sys.argv[2])
+    with Image.open(image) as screen:
+        width, height = screen.size
+    print(*locate_chooser_target(image, sys.argv[3], sys.argv[4:]))
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-finder-catalog':
+    image = Path(sys.argv[2])
+    with Image.open(image) as screen:
+        width, height = screen.size
+    x, y, column = finder_catalog_geometry(image)
+    print(x, y, *column)
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 6 and sys.argv[1] == '--probe-resedit-alert':
+    image = Path(sys.argv[2])
+    print(*alert_buttons(image, sys.argv[3], sys.argv[4], sys.argv[5]))
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-unlocked-folder':
+    image = Path(sys.argv[2])
+    finder_unlocked_folder(image)
+    print('Verified foreground Finder System Folder title and installed objects')
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-finder-rename':
+    image = Path(sys.argv[2])
+    print(*finder_rename_entry(image))
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-reopen-list':
+    result = prepare_finder_reopen_list(Path(sys.argv[2]))
+    print('Finder TEXT list already exposed' if result is None
+        else f'Finder TEXT list safe raise: {result}')
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-shutdown':
+    print(*shutdown_confirmation(Path(sys.argv[2])))
+    raise SystemExit(0)
+
+
+monitor, output = sys.argv[1:3]
+mode = sys.argv[3] if len(sys.argv) > 3 else 'test'
+output = Path(output)
+width, height = Image.open(output / 'screenshot.ppm').size
+connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+connection.settimeout(15)
+connection.connect(monitor)
+stream = connection.makefile('rwb', buffering=0)
+json.loads(stream.readline())  # QMP greeting
+
+
+command('qmp_capabilities')
+
+
 # Open the desktop volume directly. Command-O depends on the floating menu bar
 # having keyboard focus, which the boot sequence does not guarantee.
 double_click(width - 56, 75)
 screenshot('finder')
 if mode == '--open-only':
     connection.close()
+    raise SystemExit(0)
+if mode in ('--resedit-open', '--resedit-restarted'):
+    try:
+        if not os.environ.get('OSTEN_WRITABLE_OVERLAY'):
+            raise RuntimeError('ResEdit write acceptance requires a disposable overlay')
+        if mode == '--resedit-restarted':
+            resedit_stage('verify changed Finder selection menu after cold boot')
+            verify_finder_context_label(FINDER_RENAME_PROBE, 'resedit-finder-context-label')
+            screenshot('finder')  # Refresh root after the selection menu closes.
+        resedit_stage('locate Applications on the boot volume')
+        open_folder_named('Applications', output / 'finder.ppm')
+        resedit_stage('open the active Finder View menu')
+        applications = wait_for_screen('resedit-applications',
+            lambda content: 'applications' in normalized(content))
+        view_x, view_y = locate_text(applications, 'View', min_top=0,
+            max_top=35, exact=True)
+        click(view_x, view_y)
+
+        resedit_stage('switch Applications to List view')
+        menu = wait_for_screen('resedit-view-menu', lambda content:
+            'aslist' in normalized(content))
+        try:
+            list_x, list_y = locate_text(menu, 'as List', min_top=18,
+                max_top=160, exact=True)
+        except RuntimeError:
+            # OCR may split the menu item's two words into separate regions.
+            # The opened menu's full item text was checked above.
+            list_x, list_y = locate_text(menu, 'List', min_top=18,
+                max_top=160, exact=True)
+        click(list_x, list_y)
+        resedit_stage('verify Finder list headers and locate Resource Editor')
+        apps = wait_for_screen('resedit-applications-list', lambda content:
+            'name' in normalized(content) and (
+                'datemodified' in normalized(content)
+                or 'sizekind' in normalized(content)))
+        # Unlike the two-line icon label, this row has the full title on
+        # one baseline. Never open a partial label such as "Editor".
+        x, y = locate_text(apps, 'Resource Editor', exact=True)
+        click(x, y)
+        screenshot('resedit-selected')
+        with Image.open(output / 'resedit-selected.ppm') as selected:
+            row = selected.convert('RGB').crop(
+                (max(0, x - 10), max(0, y - 6),
+                 min(width, x + 42), min(height, y + 7)))
+            blue = sum(red <= 10 and green <= 10 and 100 <= b <= 150
+                for red, green, b in row.getdata())
+        if blue < 60:
+            raise RuntimeError('Resource Editor did not become the selected list row')
+        key('alt-o')
+        resedit_stage('wait for the native Open chooser')
+        wait_for_screen('resedit-file-panel', resedit_chooser)
+        resedit_stage('dismiss the native Open chooser with Escape')
+        # The native BFilePanel handles Escape as Cancel. Its Cancel label
+        # isn't always recognized by Tesseract and isn't needed here.
+        key('esc')
+        resedit_stage('verify the no-file Resource Types browser')
+        browser = wait_for_screen('resedit-browser', resedit_browser)
+        resedit_stage('reopen native chooser using the Resource Types Open button')
+        # This is the shipped geometry. Require OCR confirmation within the
+        # actual button, not another "Open" on an obscured window.
+        open_x, open_y = locate_text(browser, 'Open', exact=True,
+            box=(103, 86, 206, 117), layout='7')
+        click(open_x, open_y)
+        folder_xy = wait_for_chooser_target(
+            'resedit-reopened-panel', 'System Folder', ('Applications',))
+        resedit_stage('open System Folder in the native chooser')
+        double_click(*folder_xy)
+        finder_xy = find_in_system_chooser()
+        resedit_stage('select installed Finder in the native chooser')
+        double_click(*finder_xy)
+        resedit_stage('verify Finder’s installed resource types')
+        types = wait_for_finder_catalog()
+        text_xy = find_finder_text_type(types)
+        resedit_stage('open the installed Finder TEXT resource list')
+        double_click(*text_xy)
+        move_pointer(width - 64, height // 2)
+        resedit_stage('verify the installed Finder TEXT resource list')
+        entries = wait_for_screen('resedit-finder-text-entries', finder_text_entries)
+        if mode == '--resedit-restarted':
+            resedit_stage('verify persisted Finder Rename resource and stable ID after boot')
+            double_click(*finder_rename_entry(entries))
+            move_pointer(width - 64, height // 2)
+            wait_for_recognized('resedit-finder-rename-after-boot',
+                lambda image: finder_rename_editor(image, FINDER_RENAME_PROBE))
+            resedit_stage('Finder changed context menu and original resource ID verified after clean boot')
+        else:
+            verify_locked_finder_rename(entries)
+            verify_unlocked_finder_rename()
+            shutdown_after_save()
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        reason = ' '.join(str(error).split())[:350]
+        (output / 'resedit-error.txt').write_text(reason + '\n')
+        raise
+    finally:
+        connection.close()
     raise SystemExit(0)
 if mode != 'test':
     raise RuntimeError(f'Unknown smoke mode: {mode}')
