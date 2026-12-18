@@ -564,6 +564,56 @@ def alert_buttons(image, positive, negative, witness):
     return matches[0]
 
 
+def shutdown_confirmation(image):
+    witness = 'Shut down OSTen now? Save your work first.'
+    try:
+        return alert_buttons(image, 'Shut Down', 'Cancel', witness)
+    except RuntimeError:
+        pass
+    # The short System alert may begin behind the global menu. In that
+    # case verify its visible perimeter and its own words, never a menu
+    # item or a loose OCR match elsewhere in the framebuffer.
+    with Image.open(image) as source:
+        screen = source.convert('RGB')
+    w, h = screen.size
+    if w < 400 or h < 125:
+        raise RuntimeError('No visible native shutdown confirmation')
+    px = screen.load()
+    black = (0, 0, 0)
+    left, right = w // 2 - 175, w // 2 + 175
+    if not all(px[x, 25] == (152, 152, 152) for x in (left, w // 2, right)):
+        raise RuntimeError('Shutdown alert is not clipped by the global menu')
+    matches = []
+    for bottom in range(96, 113):
+        if not all(px[x, bottom] == black for x in range(left, right + 1)):
+            continue
+        if not all(px[left, y] == px[right, y] == black
+                and px[left + 1, y] == (255, 255, 255)
+                and px[right - 1, y] == (156, 156, 156)
+                for y in range(26, bottom - 1)):
+            continue
+        if not all(px[x, bottom - 1] == (156, 156, 156)
+                for x in range(left + 1, right)):
+            continue
+        question = (left + 60, bottom - 72, right - 20, bottom - 52)
+        cancel = (right - 163, bottom - 38, right - 112, bottom - 22)
+        confirm = (right - 86, bottom - 38, right - 17, bottom - 22)
+        if normalized(recognize(image, box=question, layout='7')) != normalized(witness):
+            continue
+        try:
+            no = locate_text(image, 'Cancel', exact=True, min_top=25,
+                box=cancel, layout='7')
+            yes = locate_text(image, 'Shut Down', exact=True, min_top=25,
+                box=confirm, layout='7')
+        except RuntimeError:
+            continue
+        if yes[0] > no[0] and abs(yes[1] - no[1]) <= 8:
+            matches.append(yes)
+    if len(matches) != 1:
+        raise RuntimeError('Expected exact native shutdown question and buttons')
+    return matches[0]
+
+
 def finder_unlocked_folder(image):
     # The Owner confirmation opens a stock Finder icon-view window at
     # (55, 38). Its very short native title tab is surrounded by grip
@@ -685,8 +735,7 @@ def shutdown_after_save():
     xy = wait_for_recognized('resedit-system-power-menu', power_menu)
     click(*xy)
     xy = wait_for_recognized('resedit-system-shutdown-dialog',
-        lambda image: alert_buttons(image, 'Shut Down', 'Cancel',
-            'Shut down OSTen now? Save your work first.'))
+        shutdown_confirmation)
     click(*xy)
     deadline = time.monotonic() + 120
     connection.settimeout(120)
@@ -773,6 +822,11 @@ if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-reopen-list':
     result = prepare_finder_reopen_list(Path(sys.argv[2]))
     print('Finder TEXT list already exposed' if result is None
         else f'Finder TEXT list safe raise: {result}')
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-shutdown':
+    print(*shutdown_confirmation(Path(sys.argv[2])))
     raise SystemExit(0)
 
 
