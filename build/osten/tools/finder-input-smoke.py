@@ -776,6 +776,28 @@ def wait_for_chooser_target(name, target, required=()):
     raise RuntimeError(f'{failure}; OCR: {" ".join(recognized.split())[:210]}')
 
 
+def boot_volume_applications(image):
+    # The selected boot-volume icon uses light text on a dark highlight.
+    # Sparse full-screen OCR can omit it after the context menu closes.
+    finder_special(image)
+    if any(native_alert_frames(image)):
+        raise RuntimeError("Boot-volume icons are behind a native alert")
+    try:
+        shutdown_confirmation(image)
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError('Boot-volume icons are behind the shutdown dialog')
+    applications_box = (77, 115, 164, 140)
+    for expected, box in (('Applications', applications_box),
+            ('System Folder', (172, 115, 255, 140))):
+        actual = normalized(recognize(image, box=box, layout='7'))
+        if actual != normalized(expected):
+            raise RuntimeError(f'Expected boot-volume {expected!r}: {actual}')
+    return locate_text(image, 'Applications', exact=True, min_top=115,
+        max_top=140, box=applications_box, layout='7')
+
+
 def open_folder_named(name, source_image):
     x, y = locate_text(source_image, name)
     double_click(x, y)
@@ -825,6 +847,11 @@ if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-reopen-list':
     raise SystemExit(0)
 
 
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-boot-applications':
+    print(*boot_volume_applications(Path(sys.argv[2])))
+    raise SystemExit(0)
+
+
 if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-shutdown':
     print(*shutdown_confirmation(Path(sys.argv[2])))
     raise SystemExit(0)
@@ -858,9 +885,13 @@ if mode in ('--resedit-open', '--resedit-restarted'):
         if mode == '--resedit-restarted':
             resedit_stage('verify changed Finder selection menu after cold boot')
             verify_finder_context_label(FINDER_RENAME_PROBE, 'resedit-finder-context-label')
-            screenshot('finder')  # Refresh root after the selection menu closes.
         resedit_stage('locate Applications on the boot volume')
-        open_folder_named('Applications', output / 'finder.ppm')
+        if mode == '--resedit-restarted':
+            xy = wait_for_recognized('resedit-boot-applications',
+                boot_volume_applications)
+            double_click(*xy)
+        else:
+            open_folder_named('Applications', output / 'finder.ppm')
         resedit_stage('open the active Finder View menu')
         applications = wait_for_screen('resedit-applications',
             lambda content: 'applications' in normalized(content))
