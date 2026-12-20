@@ -143,6 +143,13 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ]; then
         echo "Saved Finder resource write and clean-boot screenshots to $output"
         exit 0
     fi
+elif [ "${OSTEN_VERIFY_SYSTEM_ABOUT:-0}" = 1 ]; then
+    if [ -n "${OSTEN_WRITABLE_OVERLAY:-}" ]; then
+        echo 'System About inspection requires the disposable snapshot mode' >&2
+        exit 2
+    fi
+    python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-about
+    test -s "$output/resedit-system-about-title.ppm"
 elif [ "${OSTEN_TRANSFER_TESTS:-0}" = 1 ]; then
 	python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output"
 	test -s "$output/context-menu.ppm"

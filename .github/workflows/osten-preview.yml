@@ -182,6 +182,11 @@ jobs:
             exit 1
           fi
 
+      - name: Read the installed System About title in ResEdit
+        run: |
+          OSTEN_VERIFY_SYSTEM_ABOUT=1 bash build/osten/tools/boot-smoke \
+            generated.x86_64/osten-preview.image preview-system-about
+
       - name: Save preview boot evidence
         if: always()
         uses: actions/upload-artifact@v6
@@ -190,5 +195,6 @@ jobs:
           path: |
             preview-boot/
             preview-resedit/
+            preview-system-about/
           if-no-files-found: warn
           retention-days: 7

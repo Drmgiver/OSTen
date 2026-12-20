@@ -260,7 +260,7 @@ def wheel_down_at(x, y):
     time.sleep(0.6)
 
 
-def find_in_system_chooser():
+def find_in_system_chooser(target="Finder"):
     move_pointer(width - 64, height // 2)
     time.sleep(0.5)
     name = 'resedit-system-folder'
@@ -268,7 +268,7 @@ def find_in_system_chooser():
     image = output / f'{name}.ppm'
     x, y, rows = chooser_geometry(image, 'System Folder')
     try:
-        return locate_chooser_row(image, rows, 'Finder', ())
+        return locate_chooser_row(image, rows, target, ())
     except RuntimeError:
         # Find the known visible sibling on the initial frame only.
         locate_chooser_row(image, rows, 'Resources', ())
@@ -287,25 +287,25 @@ def find_in_system_chooser():
             continue
         changed = True
         try:
-            return locate_chooser_row(image, rows, 'Finder', ())
+            return locate_chooser_row(image, rows, target, ())
         except RuntimeError:
             pass
     (output / 'resedit-system-folder-scroll.txt').write_text(recognize(image))
     if not changed:
         raise RuntimeError('System Folder chooser viewport did not move after four scroll events')
-    raise RuntimeError('Exact Finder row was not found after scrolling System Folder')
+    raise RuntimeError(f'Exact {target} row was not found after scrolling System Folder')
 
 
-def finder_catalog_geometry(image):
+def finder_catalog_geometry(image, target="Finder"):
     # At the preview's stock geometry, whole-frame OCR can merge the active
     # title with the open Finder window behind it. Validate three independent
     # regions in the native ResEdit window before acting on its list.
-    x, y = locate_text(image, 'Finder Resource Types', min_top=0,
+    x, y = locate_text(image, f'{target} Resource Types', min_top=0,
         exact=True, box=(110, 54, 267, 71), layout='7')
     caption = normalized(recognize(image, box=(318, 94, 376, 119), layout='7'))
     hint = normalized(recognize(image, box=(101, 123, 411, 147), layout='7'))
-    if caption != 'finder' or hint != 'doubleclickaresourcetypetobrowseitscontents':
-        raise RuntimeError(f'Unexpected installed Finder catalog caption or hint: {caption}, {hint}')
+    if caption != normalized(target) or hint != 'doubleclickaresourcetypetobrowseitscontents':
+        raise RuntimeError(f'Unexpected installed {target} catalog caption or hint: {caption}, {hint}')
     # Use the label column, not the duplicate emblem at its left. Include
     # the entire scrolling client area and exclude the scrollbar/footer.
     return x, y, (max(0, x + 22), y + 87,
@@ -330,23 +330,23 @@ def wait_for_finder_catalog():
     raise RuntimeError(f'Could not verify installed Finder resource types: {failure}')
 
 
-def find_finder_text_type(image):
+def find_finder_text_type(image, target="Finder", kind="TEXT"):
     # Finder has more type groups than the default viewport fits. Scroll
     # the native list rather than assuming TEXT is initially on-screen.
     for step in range(7):
-        resedit_stage(f'validate installed Finder Resource Types (scroll {step})')
-        x, y, column = finder_catalog_geometry(image)
+        resedit_stage(f'validate installed {target} Resource Types (scroll {step})')
+        x, y, column = finder_catalog_geometry(image, target)
         try:
-            return locate_text(image, 'TEXT', exact=True, box=column, layout='11')
+            return locate_text(image, kind, exact=True, box=column, layout='11')
         except RuntimeError:
             if step == 6:
                 break
-        resedit_stage(f'scroll installed Finder Resource Types ({step + 1}/6)')
+        resedit_stage(f'scroll installed {target} Resource Types ({step + 1}/6)')
         wheel_down_at(x + 120, y + 190)
         name = f'resedit-finder-types-scroll-{step + 1}'
         screenshot(name)
         image = output / f'{name}.ppm'
-    raise RuntimeError('Finder TEXT resource type did not become visible')
+    raise RuntimeError(f'{target} {kind} resource type did not become visible')
 
 
 def finder_rename_entry(image):
@@ -365,7 +365,8 @@ def finder_rename_entry(image):
     return x, y
 
 
-def finder_rename_editor(image, expected_value):
+def finder_rename_editor(image, expected_value, application="Finder",
+        resource_key="label.context.rename"):
     # Stock inspector geometry (editor.window = 70,65,1025,700).
     # Assert the actual target, key and value before typing or saving.
     # After Owner unlock, Finder can overlap a still-visible inspector.
@@ -378,11 +379,45 @@ def finder_rename_editor(image, expected_value):
     target = normalized(recognize(image, box=(192, 74, 687, 109), layout='7'))
     key_text = normalized(recognize(image, box=(487, 148, 1009, 167), layout='7'))
     value = normalized(recognize(image, box=(487, 184, 1009, 202), layout='7'))
-    if target != 'finder' or key_text != 'labelcontextrename' or value != normalized(expected_value):
-        raise RuntimeError(f'Unexpected Finder Rename inspector: {target}, {key_text}, {value}')
+    if (target != normalized(application) or key_text != normalized(resource_key)
+            or value != normalized(expected_value)):
+        raise RuntimeError(f'Unexpected {application} {resource_key} inspector: {target}, {key_text}, {value}')
     save = locate_text(image, 'Save', exact=True,
         box=(939, 81, 987, 102), layout='7')
     return title, save
+
+
+def system_about_entry(image):
+    locate_text(image, 'INFO Resources', min_top=0, exact=True,
+        box=(150, 86, 270, 104), layout='7')
+    hint = normalized(recognize(image, box=(132, 114, 430, 140), layout='7'))
+    if hint != 'doubleclickaresourcetoopenitseditor':
+        raise RuntimeError('Expected the native INFO resource list')
+    x, y = locate_text(image, 'about.title', exact=True,
+        box=(206, 148, 410, 545), layout='11')
+    # Native entry detail is drawn 20px below its label; constrain ID
+    # recognition to that same row rather than anywhere in the list.
+    detail = normalized(recognize(image, box=(206, y + 10, 430, y + 31),
+        layout='7'))
+    if detail != 'inforesourceidcbf9fad7':
+        raise RuntimeError(f'Unexpected System About title resource ID: {detail}')
+    return x, y
+
+
+def verify_system_about_read_only():
+    resedit_stage('verify installed System Resource Types')
+    types = wait_for_recognized('resedit-system-types',
+        lambda image: finder_catalog_geometry(image, 'System') and image)
+    double_click(*find_finder_text_type(types, 'System', 'INFO'))
+    move_pointer(width - 64, height // 2)
+    resedit_stage('locate exact System About title INFO row and stable ID')
+    xy = wait_for_recognized('resedit-system-info-entries', system_about_entry)
+    double_click(*xy)
+    move_pointer(width - 64, height // 2)
+    resedit_stage('read default System About title in the native inspector')
+    wait_for_recognized('resedit-system-about-title',
+        lambda image: finder_rename_editor(image, 'About OSTen', 'System', 'about.title'))
+    resedit_stage('System About title and stable INFO resource ID verified read-only')
 
 
 def wait_for_recognized(name, validate, attempts=6):
@@ -878,9 +913,9 @@ screenshot('finder')
 if mode == '--open-only':
     connection.close()
     raise SystemExit(0)
-if mode in ('--resedit-open', '--resedit-restarted'):
+if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about'):
     try:
-        if not os.environ.get('OSTEN_WRITABLE_OVERLAY'):
+        if mode != '--resedit-system-about' and not os.environ.get('OSTEN_WRITABLE_OVERLAY'):
             raise RuntimeError('ResEdit write acceptance requires a disposable overlay')
         if mode == '--resedit-restarted':
             resedit_stage('verify changed Finder selection menu after cold boot')
@@ -948,9 +983,13 @@ if mode in ('--resedit-open', '--resedit-restarted'):
             'resedit-reopened-panel', 'System Folder', ('Applications',))
         resedit_stage('open System Folder in the native chooser')
         double_click(*folder_xy)
-        finder_xy = find_in_system_chooser()
-        resedit_stage('select installed Finder in the native chooser')
-        double_click(*finder_xy)
+        target = 'System' if mode == '--resedit-system-about' else 'Finder'
+        target_xy = find_in_system_chooser(target)
+        resedit_stage(f'select installed {target} in the native chooser')
+        double_click(*target_xy)
+        if mode == '--resedit-system-about':
+            verify_system_about_read_only()
+            raise SystemExit(0)
         resedit_stage('verify Finder’s installed resource types')
         types = wait_for_finder_catalog()
         text_xy = find_finder_text_type(types)
