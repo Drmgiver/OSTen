@@ -300,12 +300,24 @@ def finder_catalog_geometry(image, target="Finder"):
     # At the preview's stock geometry, whole-frame OCR can merge the active
     # title with the open Finder window behind it. Validate three independent
     # regions in the native ResEdit window before acting on its list.
+    # System's stock tab extends beyond Finder's right edge. Keep
+    # each window's exact crop rather than loosening the title match.
+    if target == 'System':
+        title_box = (113, 55, 274, 71)
+        caption_box = (320, 94, 395, 119)
+    else:
+        title_box = (110, 54, 267, 71)
+        caption_box = (318, 94, 376, 119)
     x, y = locate_text(image, f'{target} Resource Types', min_top=0,
-        exact=True, box=(110, 54, 267, 71), layout='7')
-    caption = normalized(recognize(image, box=(318, 94, 376, 119), layout='7'))
+        exact=True, box=title_box, layout='7')
+    caption = normalized(recognize(image, box=caption_box, layout='7'))
     hint = normalized(recognize(image, box=(101, 123, 411, 147), layout='7'))
     if caption != normalized(target) or hint != 'doubleclickaresourcetypetobrowseitscontents':
         raise RuntimeError(f'Unexpected installed {target} catalog caption or hint: {caption}, {hint}')
+    # The exact title's OCR center depends on its first word. System's
+    # observed label column is fixed separately from the title witness.
+    if target == 'System':
+        return x, y, (165, 150, 245, 570)
     # Use the label column, not the duplicate emblem at its left. Include
     # the entire scrolling client area and exclude the scrollbar/footer.
     return x, y, (max(0, x + 22), y + 87,
@@ -853,6 +865,13 @@ if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-finder-catalog':
         width, height = screen.size
     x, y, column = finder_catalog_geometry(image)
     print(x, y, *column)
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-system-info-type':
+    image = Path(sys.argv[2])
+    _, _, column = finder_catalog_geometry(image, 'System')
+    print(*locate_text(image, 'INFO', exact=True, box=column, layout='11'))
     raise SystemExit(0)
 
 
