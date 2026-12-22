@@ -400,23 +400,33 @@ def finder_rename_editor(image, expected_value, application="Finder",
 
 
 def system_about_entry(image):
+    # ResEdit must own the native global menu and the foreground INFO
+    # list must display both the entry name and its exact stable ID.
+    menus = normalized(recognize(image, box=(78, 0, 268, 25), layout='7'))
+    if menus != 'file':
+        raise RuntimeError(f'ResEdit is not the active native application: {menus}')
     locate_text(image, 'INFO Resources', min_top=0, exact=True,
         box=(150, 86, 270, 104), layout='7')
     hint = normalized(recognize(image, box=(132, 114, 430, 140), layout='7'))
     if hint != 'doubleclickaresourcetoopenitseditor':
         raise RuntimeError('Expected the native INFO resource list')
-    x, y = locate_text(image, 'about.title', exact=True,
-        box=(206, 148, 410, 545), layout='11')
-    # Native entry detail is drawn 20px below its label; constrain ID
-    # recognition to that same row rather than anywhere in the list.
-    detail = normalized(recognize(image, box=(206, y + 10, 430, y + 31),
+    # Both crops are from the recorded first row. Sparse OCR over the
+    # entire scrolling list loses this short dotted key. Pair single-line
+    # key and ID witnesses so a different row cannot pass.
+    x, y = locate_text(image, 'about.title', min_top=157, max_top=181,
+        exact=True, box=(206, 157, 354, 181), layout='7')
+    detail = normalized(recognize(image, box=(206, 181, 410, 203),
         layout='7'))
     if detail != 'inforesourceidcbf9fad7':
         raise RuntimeError(f'Unexpected System About title resource ID: {detail}')
     return x, y
 
 
-def verify_system_about_read_only():
+def system_about_editor(image, expected_value):
+    return finder_rename_editor(image, expected_value, 'System', 'about.title')
+
+
+def verify_system_about_locked():
     resedit_stage('verify installed System Resource Types')
     types = wait_for_recognized('resedit-system-types',
         lambda image: finder_catalog_geometry(image, 'System') and image)
@@ -428,8 +438,38 @@ def verify_system_about_read_only():
     move_pointer(width - 64, height // 2)
     resedit_stage('read default System About title in the native inspector')
     wait_for_recognized('resedit-system-about-title',
-        lambda image: finder_rename_editor(image, 'About OSTen', 'System', 'about.title'))
-    resedit_stage('System About title and stable INFO resource ID verified read-only')
+        lambda image: system_about_editor(image, 'About OSTen'))
+    # This boot uses the disposable snapshot, never the original raw image
+    # or the Finder acceptance overlay. Attempt a denied write only after
+    # the native inspector has proved the exact target, key and value.
+    resedit_stage('type distinctive replacement into locked System inspector')
+    click(600, 196)
+    key('alt-a')
+    for letter in 'systemprobe':
+        key(letter)
+    move_pointer(width - 64, height // 2)
+    _, save = wait_for_recognized('resedit-system-about-typed',
+        lambda image: system_about_editor(image, 'systemprobe'))
+    resedit_stage('verify System About Save is denied while locked')
+    click(*save)
+    move_pointer(width - 64, height // 2)
+    def locked_status(image):
+        result = system_about_editor(image, 'systemprobe')
+        status = normalized(recognize(image, box=(83, 654, 1013, 679), layout='7'))
+        expected = normalized("Unlock the System Folder in Finder's Special menu first.")
+        if status != expected:
+            raise RuntimeError(f'Unexpected locked System inspector status: {status}')
+        return result
+    title, _ = wait_for_recognized('resedit-system-about-locked', locked_status)
+    resedit_stage('close denied System inspector and reopen original INFO resource')
+    click(76, title[1])
+    move_pointer(width - 64, height // 2)
+    xy = wait_for_recognized('resedit-system-about-unchanged-list', system_about_entry)
+    double_click(*xy)
+    move_pointer(width - 64, height // 2)
+    wait_for_recognized('resedit-system-about-unchanged-editor',
+        lambda image: system_about_editor(image, 'About OSTen'))
+    resedit_stage('System About locked save denied; original value and stable INFO ID reopened')
 
 
 def wait_for_recognized(name, validate, attempts=6):
@@ -875,6 +915,12 @@ if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-system-info-type':
     raise SystemExit(0)
 
 
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-system-about':
+    image = Path(sys.argv[2])
+    print(*system_about_entry(image))
+    raise SystemExit(0)
+
+
 if len(sys.argv) == 6 and sys.argv[1] == '--probe-resedit-alert':
     image = Path(sys.argv[2])
     print(*alert_buttons(image, sys.argv[3], sys.argv[4], sys.argv[5]))
@@ -934,7 +980,10 @@ if mode == '--open-only':
     raise SystemExit(0)
 if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about'):
     try:
-        if mode != '--resedit-system-about' and not os.environ.get('OSTEN_WRITABLE_OVERLAY'):
+        if mode == '--resedit-system-about':
+            if os.environ.get('OSTEN_WRITABLE_OVERLAY'):
+                raise RuntimeError('System locked-save probe must use the isolated snapshot')
+        elif not os.environ.get('OSTEN_WRITABLE_OVERLAY'):
             raise RuntimeError('ResEdit write acceptance requires a disposable overlay')
         if mode == '--resedit-restarted':
             resedit_stage('verify changed Finder selection menu after cold boot')
@@ -1007,7 +1056,7 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about'):
         resedit_stage(f'select installed {target} in the native chooser')
         double_click(*target_xy)
         if mode == '--resedit-system-about':
-            verify_system_about_read_only()
+            verify_system_about_locked()
             raise SystemExit(0)
         resedit_stage('verify Finder’s installed resource types')
         types = wait_for_finder_catalog()

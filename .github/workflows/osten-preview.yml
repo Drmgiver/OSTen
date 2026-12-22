@@ -182,7 +182,7 @@ jobs:
             exit 1
           fi
 
-      - name: Read the installed System About title in ResEdit
+      - name: Verify installed System About title and locked Save denial
         run: |
           OSTEN_VERIFY_SYSTEM_ABOUT=1 bash build/osten/tools/boot-smoke \
             generated.x86_64/osten-preview.image preview-system-about
