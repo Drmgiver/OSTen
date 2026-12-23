@@ -22,6 +22,24 @@ command -v socat >/dev/null
 
 # Keep standard preview runs disposable. ResEdit round trips may opt in
 # to a second file that survives this QEMU process and can be booted again.
+if [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
+    if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_ABOUT:-0}" = 1 ]; then
+        echo 'System write acceptance must run separately from Finder and locked System' >&2
+        exit 2
+    fi
+    if [ -z "${OSTEN_WRITABLE_OVERLAY:-}" ]; then
+        echo 'System write acceptance requires a disposable writable overlay' >&2
+        exit 2
+    fi
+    if [ "${OSTEN_RESEDIT_RESTARTED:-0}" != 1 ] && [ -e "$OSTEN_WRITABLE_OVERLAY" ]; then
+        echo 'System write acceptance must begin with a new overlay' >&2
+        exit 2
+    fi
+    if [ "${OSTEN_RESEDIT_RESTARTED:-0}" = 1 ] && [ ! -f "$OSTEN_WRITABLE_OVERLAY" ]; then
+        echo 'System reboot acceptance must reuse the existing overlay' >&2
+        exit 2
+    fi
+fi
 disk=$image
 format=raw
 snapshot=(-snapshot)
@@ -102,16 +120,28 @@ kill -0 "$qemu_pid"
 printf 'screendump %s\n' "$output/screenshot.ppm" \
 	| socat -T 10 - "UNIX-CONNECT:$monitor" >> "$output/monitor.log"
 test -s "$output/screenshot.ppm"
-if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ]; then
+if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
     if [ -z "${OSTEN_WRITABLE_OVERLAY:-}" ]; then
         echo 'Native ResEdit write acceptance requires a disposable writable overlay' >&2
         exit 2
     fi
     if [ "${OSTEN_RESEDIT_RESTARTED:-0}" = 1 ]; then
-        python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-restarted
-        test -s "$output/resedit-finder-rename-after-boot.ppm"
+        if [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
+            python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-restarted
+            test -s "$output/resedit-system-about-native-after-boot.ppm"
+            test -s "$output/resedit-system-about-after-boot-editor.ppm"
+        else
+            python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-restarted
+            test -s "$output/resedit-finder-rename-after-boot.ppm"
+        fi
     else
-        python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-open
+        if [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
+            python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-write
+            test -s "$output/resedit-system-about-saved.ppm"
+            test -s "$output/resedit-system-about-saved-editor.ppm"
+        else
+            python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-open
+        fi
         test -s "$output/resedit-file-panel.ppm"
         test -s "$output/resedit-browser.ppm"
         test -s "$output/resedit-guest-shutdown.json"
@@ -140,7 +170,7 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ]; then
             exit 1
         fi
         cp "$output/restarted/resedit-stage.txt" "$output/resedit-stage.txt"
-        echo "Saved Finder resource write and clean-boot screenshots to $output"
+        echo "Saved native resource write and clean-boot screenshots to $output"
         exit 0
     fi
 elif [ "${OSTEN_VERIFY_SYSTEM_ABOUT:-0}" = 1 ]; then

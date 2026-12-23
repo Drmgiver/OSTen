@@ -426,7 +426,10 @@ def system_about_editor(image, expected_value):
     return finder_rename_editor(image, expected_value, 'System', 'about.title')
 
 
-def verify_system_about_locked():
+SYSTEM_ABOUT_PROBE = 'systemprobe'
+
+
+def open_system_about_inspector(expected, name):
     resedit_stage('verify installed System Resource Types')
     types = wait_for_recognized('resedit-system-types',
         lambda image: finder_catalog_geometry(image, 'System') and image)
@@ -437,8 +440,12 @@ def verify_system_about_locked():
     double_click(*xy)
     move_pointer(width - 64, height // 2)
     resedit_stage('read default System About title in the native inspector')
-    wait_for_recognized('resedit-system-about-title',
-        lambda image: system_about_editor(image, 'About OSTen'))
+    return wait_for_recognized(name,
+        lambda image: system_about_editor(image, expected))
+
+
+def verify_system_about_locked():
+    open_system_about_inspector('About OSTen', 'resedit-system-about-title')
     # This boot uses the disposable snapshot, never the original raw image
     # or the Finder acceptance overlay. Attempt a denied write only after
     # the native inspector has proved the exact target, key and value.
@@ -722,13 +729,14 @@ def finder_unlocked_folder(image):
     return True
 
 
-def verify_unlocked_finder_rename():
+def owner_unlock(require_finder_default=False):
     resedit_stage('activate Finder for intentional Owner unlock')
     double_click(width - 56, 75)
     move_pointer(width - 64, height // 2)
     wait_for_recognized('resedit-finder-default-root', finder_special)
-    verify_finder_context_label('Rename...', 'resedit-finder-default-context-label',
-        output / 'resedit-finder-default-root.ppm')
+    if require_finder_default:
+        verify_finder_context_label('Rename...', 'resedit-finder-default-context-label',
+            output / 'resedit-finder-default-root.ppm')
     special = wait_for_recognized('resedit-finder-special-menu-bar', finder_special)
     click(*special)
     resedit_stage('locate System Folder Access in the opened Special menu')
@@ -759,6 +767,10 @@ def verify_unlocked_finder_rename():
         box=(939, 81, 987, 102), layout='7')
     click(950, 480)
     move_pointer(width - 64, height // 2)
+
+
+def verify_unlocked_finder_rename():
+    owner_unlock(require_finder_default=True)
     resedit_stage('verify original Rename inspector after Owner unlock')
     wait_for_recognized('resedit-finder-rename-unlocked',
         lambda image: finder_rename_editor(image, 'Rename...'))
@@ -774,6 +786,113 @@ def verify_unlocked_finder_rename():
     reopen_finder_rename(title, FINDER_RENAME_PROBE,
         'resedit-finder-rename-saved-reopened', may_be_covered=True)
     resedit_stage('Finder Rename unlocked save and same-boot reopen passed')
+
+
+def covered_system_info_list(image):
+    # The foreground Owner folder can obscure the first INFO row. Require
+    # the exact Finder obstruction AND exposed System-specific entries/ID.
+    fields = (
+        ('System Folder', (83, 42, 173, 56)),
+        ('about.memory_label', (206, 416, 450, 438)),
+        ('INFO resource [ID ed9d34fd]', (206, 438, 450, 458)),
+        ('about.applications_label', (206, 480, 450, 502)),
+        ('INFO resource [ID 7ef866c1]', (206, 502, 450, 523)),
+    )
+    for label, box in fields:
+        if normalized(recognize(image, box=box, layout='7')) != normalized(label):
+            raise RuntimeError(f'Expected covered System INFO witness: {label}')
+    with Image.open(image) as source:
+        blank = source.convert('RGB').crop((608, 115, 633, 135))
+        if blank.getextrema() != ((238, 238), (238, 238), (236, 236)):
+            raise RuntimeError('System INFO header is not safely exposed')
+    return 620, 124
+
+
+def prepare_system_reopen_list(image):
+    try:
+        system_about_entry(image)
+    except RuntimeError:
+        return covered_system_info_list(image)
+    return None
+
+
+def verify_unlocked_system_about():
+    open_system_about_inspector('About OSTen', 'resedit-system-about-original')
+    owner_unlock()
+    resedit_stage('verify original System About inspector after Owner unlock')
+    wait_for_recognized('resedit-system-about-unlocked',
+        lambda image: system_about_editor(image, 'About OSTen'))
+    resedit_stage('type and save the System About title replacement')
+    click(600, 196)
+    key('alt-a')
+    for letter in SYSTEM_ABOUT_PROBE:
+        key(letter)
+    move_pointer(width - 64, height // 2)
+    _, save = wait_for_recognized('resedit-system-about-owner-typed',
+        lambda image: system_about_editor(image, SYSTEM_ABOUT_PROBE))
+    click(*save)
+    move_pointer(width - 64, height // 2)
+    resedit_stage('verify successful native System Save status')
+    def saved_status(image):
+        result = system_about_editor(image, SYSTEM_ABOUT_PROBE)
+        status = normalized(recognize(image, box=(83, 654, 1013, 679), layout='7'))
+        if status != normalized('Saved. Restart the edited app.'):
+            raise RuntimeError(f'Unexpected System Save status: {status}')
+        return result
+    title, _ = wait_for_recognized('resedit-system-about-saved', saved_status)
+    resedit_stage('close System inspector and reopen same INFO ID after save')
+    click(76, title[1])
+    move_pointer(width - 64, height // 2)
+    raise_at = wait_for_recognized('resedit-system-about-saved-before-raise',
+        prepare_system_reopen_list)
+    if raise_at is not None:
+        click(*raise_at)
+        move_pointer(width - 64, height // 2)
+    xy = wait_for_recognized('resedit-system-about-saved-list', system_about_entry)
+    double_click(*xy)
+    move_pointer(width - 64, height // 2)
+    wait_for_recognized('resedit-system-about-saved-editor',
+        lambda image: system_about_editor(image, SYSTEM_ABOUT_PROBE))
+    resedit_stage('System About unlocked save and same-boot reopen passed')
+
+
+def native_system_about(image, expected):
+    # The native System About window uses about.frame=(145,80,725,639)
+    # and title tab immediately above it. Never accept the editable field
+    # or the separate, unchanged System menu caption as the title witness.
+    locate_text(image, expected, min_top=55, max_top=80, exact=True,
+        box=(174, 55, 318, 81), layout='7')
+    for label, box in (
+            ('Developer Preview', (430, 99, 690, 120)),
+            ('Native OSTen desktop', (430, 139, 710, 160))):
+        actual = normalized(recognize(image, box=box, layout='7'))
+        if actual != normalized(label):
+            raise RuntimeError(f'Expected native About body {label!r}: {actual}')
+    return True
+
+
+def verify_native_system_about_after_boot():
+    resedit_stage('open System About command after independent boot')
+    wait_for_recognized('resedit-system-after-boot-root', finder_special)
+    click(43, 12)
+    def about_menu(image):
+        menu = normalized(recognize(image, box=(0, 25, 280, 155)))
+        if 'restart' not in menu or 'shutdown' not in menu:
+            raise RuntimeError('Expected native System menu')
+        return locate_text(image, 'About OSTen...', exact=True,
+            min_top=25, box=(0, 25, 280, 155))
+    xy = wait_for_recognized('resedit-system-about-menu-after-boot', about_menu)
+    click(*xy)
+    move_pointer(width - 64, height // 2)
+    resedit_stage('verify actual native About window uses persisted title')
+    wait_for_recognized('resedit-system-about-native-after-boot',
+        lambda image: native_system_about(image, SYSTEM_ABOUT_PROBE))
+    # Use the witnessed window tab's close box, then re-activate Finder.
+    click(153, 70)
+    double_click(width - 56, 75)
+    move_pointer(width - 64, height // 2)
+    wait_for_recognized('resedit-system-boot-applications', boot_volume_applications)
+    resedit_stage('native System About title verified; reopen installed resource')
 
 
 def verify_finder_context_label(expected, prefix, root=None):
@@ -978,7 +1097,8 @@ screenshot('finder')
 if mode == '--open-only':
     connection.close()
     raise SystemExit(0)
-if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about'):
+if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
+        '--resedit-system-write', '--resedit-system-restarted'):
     try:
         if mode == '--resedit-system-about':
             if os.environ.get('OSTEN_WRITABLE_OVERLAY'):
@@ -988,8 +1108,10 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about'):
         if mode == '--resedit-restarted':
             resedit_stage('verify changed Finder selection menu after cold boot')
             verify_finder_context_label(FINDER_RENAME_PROBE, 'resedit-finder-context-label')
+        if mode == '--resedit-system-restarted':
+            verify_native_system_about_after_boot()
         resedit_stage('locate Applications on the boot volume')
-        if mode == '--resedit-restarted':
+        if mode in ('--resedit-restarted', '--resedit-system-restarted'):
             xy = wait_for_recognized('resedit-boot-applications',
                 boot_volume_applications)
             double_click(*xy)
@@ -1051,12 +1173,22 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about'):
             'resedit-reopened-panel', 'System Folder', ('Applications',))
         resedit_stage('open System Folder in the native chooser')
         double_click(*folder_xy)
-        target = 'System' if mode == '--resedit-system-about' else 'Finder'
+        target = 'System' if mode in ('--resedit-system-about',
+            '--resedit-system-write', '--resedit-system-restarted') else 'Finder'
         target_xy = find_in_system_chooser(target)
         resedit_stage(f'select installed {target} in the native chooser')
         double_click(*target_xy)
         if mode == '--resedit-system-about':
             verify_system_about_locked()
+            raise SystemExit(0)
+        if mode == '--resedit-system-write':
+            verify_unlocked_system_about()
+            shutdown_after_save()
+            raise SystemExit(0)
+        if mode == '--resedit-system-restarted':
+            open_system_about_inspector(SYSTEM_ABOUT_PROBE,
+                'resedit-system-about-after-boot-editor')
+            resedit_stage('native System About title and stable INFO ID verified after clean boot')
             raise SystemExit(0)
         resedit_stage('verify Finder’s installed resource types')
         types = wait_for_finder_catalog()
