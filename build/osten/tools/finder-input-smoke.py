@@ -129,13 +129,14 @@ def screenshot(name):
     command('screendump', {'filename': str(output / f'{name}.ppm')})
 
 
-def recognize(image_path, layout='11', tsv=False, box=None):
+def recognize(image_path, layout='11', tsv=False, box=None,
+        resample=Image.Resampling.NEAREST):
     with Image.open(image_path) as source:
         image = source.convert('RGB')
         if box is not None:
             image = image.crop(box)
         scaled = image.resize((image.width * 3, image.height * 3),
-            Image.Resampling.NEAREST)
+            resample)
     data = io.BytesIO()
     scaled.save(data, format='PNG')
     args = ['tesseract', 'stdin', 'stdout', '--psm', layout]
@@ -378,7 +379,7 @@ def finder_rename_entry(image):
 
 
 def finder_rename_editor(image, expected_value, application="Finder",
-        resource_key="label.context.rename"):
+        resource_key="label.context.rename", value_resample=Image.Resampling.NEAREST):
     # Stock inspector geometry (editor.window = 70,65,1025,700).
     # Assert the actual target, key and value before typing or saving.
     # After Owner unlock, Finder can overlap a still-visible inspector.
@@ -390,7 +391,8 @@ def finder_rename_editor(image, expected_value, application="Finder",
         exact=True, box=(90, 42, 320, 65), layout='7')
     target = normalized(recognize(image, box=(192, 74, 687, 109), layout='7'))
     key_text = normalized(recognize(image, box=(487, 148, 1009, 167), layout='7'))
-    value = normalized(recognize(image, box=(487, 184, 1009, 202), layout='7'))
+    value = normalized(recognize(image, box=(487, 184, 1009, 202), layout='7',
+        resample=value_resample))
     if (target != normalized(application) or key_text != normalized(resource_key)
             or value != normalized(expected_value)):
         raise RuntimeError(f'Unexpected {application} {resource_key} inspector: {target}, {key_text}, {value}')
@@ -423,7 +425,20 @@ def system_about_entry(image):
 
 
 def system_about_editor(image, expected_value):
-    return finder_rename_editor(image, expected_value, 'System', 'about.title')
+    # The native Save handler selects the entire text field. On the
+    # archived actual guest frame, nearest-neighbor makes the inverted
+    # 'systemprobe' glyphs ambiguous. Bicubic preserves the complete line;
+    # keep exact whole-field equality and every other inspector witness.
+    return finder_rename_editor(image, expected_value, 'System', 'about.title',
+        value_resample=Image.Resampling.BICUBIC)
+
+
+def system_about_status(image, value, expected_status):
+    result = system_about_editor(image, value)
+    status = normalized(recognize(image, box=(83, 654, 1013, 679), layout='7'))
+    if status != normalized(expected_status):
+        raise RuntimeError(f'Expected System inspector status {expected_status!r}: {status}')
+    return result
 
 
 SYSTEM_ABOUT_PROBE = 'systemprobe'
@@ -460,14 +475,9 @@ def verify_system_about_locked():
     resedit_stage('verify System About Save is denied while locked')
     click(*save)
     move_pointer(width - 64, height // 2)
-    def locked_status(image):
-        result = system_about_editor(image, 'systemprobe')
-        status = normalized(recognize(image, box=(83, 654, 1013, 679), layout='7'))
-        expected = normalized("Unlock the System Folder in Finder's Special menu first.")
-        if status != expected:
-            raise RuntimeError(f'Unexpected locked System inspector status: {status}')
-        return result
-    title, _ = wait_for_recognized('resedit-system-about-locked', locked_status)
+    title, _ = wait_for_recognized('resedit-system-about-locked',
+        lambda image: system_about_status(image, 'systemprobe',
+            "Unlock the System Folder in Finder's Special menu first."))
     resedit_stage('close denied System inspector and reopen original INFO resource')
     click(76, title[1])
     move_pointer(width - 64, height // 2)
@@ -833,13 +843,9 @@ def verify_unlocked_system_about():
     click(*save)
     move_pointer(width - 64, height // 2)
     resedit_stage('verify successful native System Save status')
-    def saved_status(image):
-        result = system_about_editor(image, SYSTEM_ABOUT_PROBE)
-        status = normalized(recognize(image, box=(83, 654, 1013, 679), layout='7'))
-        if status != normalized('Saved. Restart the edited app.'):
-            raise RuntimeError(f'Unexpected System Save status: {status}')
-        return result
-    title, _ = wait_for_recognized('resedit-system-about-saved', saved_status)
+    title, _ = wait_for_recognized('resedit-system-about-saved',
+        lambda image: system_about_status(image, SYSTEM_ABOUT_PROBE,
+            'Saved. Restart the edited app.'))
     resedit_stage('close System inspector and reopen same INFO ID after save')
     click(76, title[1])
     move_pointer(width - 64, height // 2)
@@ -1031,6 +1037,20 @@ if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-system-info-type':
     image = Path(sys.argv[2])
     _, _, column = finder_catalog_geometry(image, 'System')
     print(*locate_text(image, 'INFO', exact=True, box=column, layout='11'))
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-system-saved':
+    image = Path(sys.argv[2])
+    system_about_status(image, SYSTEM_ABOUT_PROBE, 'Saved. Restart the edited app.')
+    print('Verified exact System target, key, saved value and native status')
+    raise SystemExit(0)
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-native-system-about':
+    image = Path(sys.argv[2])
+    native_system_about(image, SYSTEM_ABOUT_PROBE)
+    print('Verified native System About title and body')
     raise SystemExit(0)
 
 
