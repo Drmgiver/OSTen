@@ -863,11 +863,27 @@ def verify_unlocked_system_about():
 
 
 def native_system_about(image, expected):
-    # The native System About window uses about.frame=(145,80,725,639)
-    # and title tab immediately above it. Never accept the editable field
-    # or the separate, unchanged System menu caption as the title witness.
-    locate_text(image, expected, min_top=55, max_top=80, exact=True,
-        box=(174, 55, 318, 81), layout='7')
+    # Actual guest run 51642229367: about.frame=(145,80,725,639),
+    # focused tab from x=139 through 297, y=58 through 77. The complete
+    # expected title is between the left grip and the right grip/controls.
+    # Require the measured tab boundary so a longer title cannot pass by
+    # having its suffix cropped away. This probe is for the unchanged
+    # stock decorator plus the specific persisted temporary System title.
+    if expected != SYSTEM_ABOUT_PROBE:
+        raise RuntimeError('Unexpected System About probe title')
+    with Image.open(image) as source:
+        tab = source.convert('RGB')
+        if (tab.crop((139, 58, 298, 59)).getextrema() !=
+                ((0, 0), (0, 0), (0, 0))
+                or tab.getpixel((138, 58)) == (0, 0, 0)
+                or tab.getpixel((298, 58)) == (0, 0, 0)):
+            raise RuntimeError('Expected exact native About title-tab boundary')
+    actual = recognize(image, box=(169, 61, 250, 76),
+        layout='7', resample=Image.Resampling.BICUBIC).strip()
+    if actual != expected:
+        raise RuntimeError(f'Expected complete native About title {expected!r}: {actual!r}')
+    # Never accept the editable field or unchanged System menu caption as
+    # the native title; require two distinct exact body witnesses as well.
     for label, box in (
             ('Developer Preview', (430, 99, 690, 120)),
             ('Native OSTen desktop', (430, 139, 710, 160))):
@@ -894,7 +910,7 @@ def verify_native_system_about_after_boot():
     wait_for_recognized('resedit-system-about-native-after-boot',
         lambda image: native_system_about(image, SYSTEM_ABOUT_PROBE))
     # Use the witnessed window tab's close box, then re-activate Finder.
-    click(153, 70)
+    click(149, 68)
     double_click(width - 56, 75)
     move_pointer(width - 64, height // 2)
     wait_for_recognized('resedit-system-boot-applications', boot_volume_applications)
