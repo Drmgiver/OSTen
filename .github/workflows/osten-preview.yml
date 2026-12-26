@@ -201,6 +201,20 @@ jobs:
             exit 1
           fi
 
+      - name: Verify ResEdit self-edit in a separate writable VM and cold boot
+        run: |
+          if ! OSTEN_VERIFY_SELF_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-self-write.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-self-write; then
+            stage=$(cat preview-self-write/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-self-write/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=ResourceEditor self-write VM smoke::%s\n' "$detail"
+            exit 1
+          fi
+
       - name: Save preview boot evidence
         if: always()
         uses: actions/upload-artifact@v6
@@ -211,5 +225,6 @@ jobs:
             preview-resedit/
             preview-system-about/
             preview-system-write/
+            preview-self-write/
           if-no-files-found: warn
           retention-days: 7

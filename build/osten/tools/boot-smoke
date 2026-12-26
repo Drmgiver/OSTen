@@ -40,6 +40,24 @@ if [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
         exit 2
     fi
 fi
+if [ "${OSTEN_VERIFY_SELF_WRITE:-0}" = 1 ]; then
+    if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_ABOUT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
+        echo 'ResourceEditor self-write acceptance must use its own overlay' >&2
+        exit 2
+    fi
+    if [ -z "${OSTEN_WRITABLE_OVERLAY:-}" ]; then
+        echo 'ResourceEditor self-write acceptance requires a disposable writable overlay' >&2
+        exit 2
+    fi
+    if [ "${OSTEN_RESEDIT_RESTARTED:-0}" != 1 ] && [ -e "$OSTEN_WRITABLE_OVERLAY" ]; then
+        echo 'ResourceEditor self-write acceptance must begin with a new overlay' >&2
+        exit 2
+    fi
+    if [ "${OSTEN_RESEDIT_RESTARTED:-0}" = 1 ] && [ ! -f "$OSTEN_WRITABLE_OVERLAY" ]; then
+        echo 'ResourceEditor reboot acceptance must reuse the existing overlay' >&2
+        exit 2
+    fi
+fi
 disk=$image
 format=raw
 snapshot=(-snapshot)
@@ -120,13 +138,17 @@ kill -0 "$qemu_pid"
 printf 'screendump %s\n' "$output/screenshot.ppm" \
 	| socat -T 10 - "UNIX-CONNECT:$monitor" >> "$output/monitor.log"
 test -s "$output/screenshot.ppm"
-if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
+if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ] || [ "${OSTEN_VERIFY_SELF_WRITE:-0}" = 1 ]; then
     if [ -z "${OSTEN_WRITABLE_OVERLAY:-}" ]; then
         echo 'Native ResEdit write acceptance requires a disposable writable overlay' >&2
         exit 2
     fi
     if [ "${OSTEN_RESEDIT_RESTARTED:-0}" = 1 ]; then
-        if [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
+        if [ "${OSTEN_VERIFY_SELF_WRITE:-0}" = 1 ]; then
+            python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-self-restarted
+            test -s "$output/resedit-self-title-native-after-boot.ppm"
+            test -s "$output/resedit-self-title-after-boot-editor.ppm"
+        elif [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
             python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-restarted
             test -s "$output/resedit-system-about-native-after-boot.ppm"
             test -s "$output/resedit-system-about-after-boot-editor.ppm"
@@ -135,7 +157,13 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" =
             test -s "$output/resedit-finder-rename-after-boot.ppm"
         fi
     else
-        if [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
+        if [ "${OSTEN_VERIFY_SELF_WRITE:-0}" = 1 ]; then
+            python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-self-write
+            test -s "$output/resedit-self-title-locked.ppm"
+            test -s "$output/resedit-self-title-unchanged-editor.ppm"
+            test -s "$output/resedit-self-title-saved.ppm"
+            test -s "$output/resedit-self-title-saved-reopened-editor.ppm"
+        elif [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
             python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-write
             test -s "$output/resedit-system-about-saved.ppm"
             test -s "$output/resedit-system-about-saved-editor.ppm"

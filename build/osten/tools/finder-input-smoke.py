@@ -862,6 +862,280 @@ def verify_unlocked_system_about():
     resedit_stage('System About unlocked save and same-boot reopen passed')
 
 
+SELF_TITLE_KEY = 'browser.types.title'
+SELF_TITLE_ID = '38c50dad'
+SELF_TITLE_ORIGINAL = 'OSTen ResEdit — Resource Types'
+SELF_TITLE_PROBE = 'reseditprobe'
+
+
+def self_browser_title(image):
+    # Native stock Resource Types tab starts at x=84,y=53. Derive its
+    # complete focused boundary, then exclude exactly the two right
+    # controls (decorator button size/inset and title padding).
+    with Image.open(image) as source:
+        screen = source.convert('RGB')
+        if screen.getpixel((83, 53)) == (0, 0, 0):
+            raise RuntimeError('Unexpected Resource Types tab left edge')
+        end = 84
+        while end < 325 and screen.getpixel((end, 53)) == (0, 0, 0):
+            end += 1
+        if not 189 <= end <= 324:
+            raise RuntimeError('Expected focused native Resource Types tab')
+    # A non-truncated tab has centered text and two exposed grip strips.
+    # On the actual System Resource Types frame, (113,56,end-48,72)
+    # reads the complete title without OCR treating those grips as '='.
+    title_box = (103, 56, 288, 72) if end == 324 else (113, 56, end - 48, 72)
+    title = recognize(image, layout='7', box=title_box,
+        resample=Image.Resampling.BICUBIC).strip()
+    return title, end
+
+
+def self_startup_browser(image, expected):
+    title, end = self_browser_title(image)
+    if expected == SELF_TITLE_ORIGINAL:
+        # Stock text is deliberately truncated by the 240px decorator cap.
+        # Full original text is verified separately in the inspector.
+        if end != 324 or title != 'OSTen ResEdit — Resource T...':
+            raise RuntimeError(f'Unexpected original Resource Types tab: {title!r}, {end}')
+    elif expected == SELF_TITLE_PROBE:
+        # A short title must be entirely visible, not a prefix at the cap.
+        if end >= 324 or title != expected:
+            raise RuntimeError(f'Unexpected persisted startup Resource Types tab: {title!r}, {end}')
+    else:
+        raise RuntimeError('Unknown ResEdit startup title fixture')
+    for text, box in (
+            ('File', (78, 0, 268, 25)),
+            ('No file opened', (318, 94, 540, 119)),
+            ('Double-click a resource type to browse its contents', (101, 123, 411, 147))):
+        actual = normalized(recognize(image, box=box, layout='7'))
+        if actual != normalized(text):
+            raise RuntimeError(f'Expected untouched startup browser {text!r}: {actual}')
+    with Image.open(image) as source:
+        if source.convert('RGB').crop((200, 180, 550, 535)).getextrema() != ((255, 255),) * 3:
+            raise RuntimeError('ResEdit startup browser is not empty; chooser or loaded list present')
+    return image
+
+
+def self_catalog_geometry(image):
+    title, end = self_browser_title(image)
+    expected = 'resourceeditorresourcetypes'
+    raw = normalized(title)
+    if raw != expected and not (end == 324
+            and title.endswith(('...', '…'))
+            and raw.startswith('resourceeditorresour')
+            and expected.startswith(raw)):
+        raise RuntimeError(f'Unexpected installed ResourceEditor tab: {title!r}')
+    for text, box in (
+            ('File', (78, 0, 268, 25)),
+            ('ResourceEditor', (318, 94, 540, 119)),
+            ('Double-click a resource type to browse its contents', (101, 123, 411, 147))):
+        actual = normalized(recognize(image, box=box, layout='7'))
+        if actual != normalized(text):
+            raise RuntimeError(f'Expected installed ResourceEditor catalog {text!r}: {actual}')
+    return 185, 64, (165, 150, 245, 570)
+
+
+def choose_self_catalog(folder_xy):
+    # Resource Editor is actually installed under Applications, NOT
+    # System Folder (only Finder and System executables live there).
+    # Navigate directly to the shipped manifest and verify its folder and
+    # sibling index, avoiding an ambiguous similarly named app or catalog.
+    double_click(*folder_xy)
+    for directory, target, sibling, name in (
+            ('System Folder', 'Resources', 'Fonts', 'resedit-self-system-folder'),
+            ('Resources', 'ResourceEditor', 'Finder', 'resedit-self-resources-folder'),
+            ('ResourceEditor', 'Interface.ostr', 'ResourceIndex.osti', 'resedit-self-manifest-folder')):
+        def validate(image):
+            x, y, rows = chooser_geometry(image)
+            # Exact breadcrumb, with a wider crop for ResourceEditor.
+            label = recognize(image, layout='7', box=(x - 9, y + 38, x + 110, y + 64))
+            if normalized(label) != normalized(directory):
+                raise RuntimeError(f'Expected Resource Editor chooser directory {directory}: {label!r}')
+            return locate_chooser_row(image, rows, target, (sibling,))
+        resedit_stage(f'locate {target} in native {directory} chooser')
+        xy = wait_for_recognized(name, validate)
+        double_click(*xy)
+        move_pointer(width - 64, height // 2)
+
+
+def find_self_text_type(image):
+    for step in range(12):
+        x, y, column = self_catalog_geometry(image)
+        try:
+            return locate_text(image, 'TEXT', exact=True, box=column, layout='11')
+        except RuntimeError:
+            if step == 11:
+                raise
+        resedit_stage(f'scroll installed ResourceEditor Resource Types ({step + 1}/11)')
+        wheel_down_at(x + 120, y + 190)
+        name = f'resedit-self-types-scroll-{step + 1}'
+        screenshot(name)
+        image = output / f'{name}.ppm'
+
+
+def self_list_header(image):
+    if normalized(recognize(image, box=(78, 0, 268, 25), layout='7')) != 'file':
+        raise RuntimeError('ResEdit is not the active native application')
+    locate_text(image, 'TEXT Resources', min_top=0, exact=True,
+        box=(150, 86, 270, 104), layout='7')
+    hint = normalized(recognize(image, box=(132, 114, 430, 140), layout='7'))
+    if hint != 'doubleclickaresourcetoopenitseditor':
+        raise RuntimeError('Expected native ResourceEditor TEXT entries list')
+
+
+def self_visible_row(image, name, identifier, top=146, bottom=570):
+    # Locate the key by text, never by its ordinal index or mouse coordinate.
+    # Validate its entire line and the separately drawn ID on the same row.
+    x, y = locate_text(image, name, exact=True, min_top=top, max_top=bottom,
+        box=(206, top, 555, min(bottom + 8, 586)), layout='11')
+    key_text = normalized(recognize(image, box=(206, y - 10, 555, y + 9),
+        layout='7', resample=Image.Resampling.BICUBIC))
+    if key_text != normalized(name):
+        raise RuntimeError(f'Wrong complete ResourceEditor TEXT key: {key_text}')
+    detail = normalized(recognize(image, box=(206, y + 10, 555, y + 31),
+        layout='7', resample=Image.Resampling.BICUBIC))
+    if detail != 'textresourceid' + identifier:
+        raise RuntimeError(f'Wrong ResourceEditor TEXT ID for {name}: {detail}')
+    return x, y
+
+
+def self_title_entry(image):
+    self_list_header(image)
+    return self_visible_row(image, SELF_TITLE_KEY, SELF_TITLE_ID)
+
+
+def find_self_title_entry(prefix):
+    # Bounded scroll of the native TEXT list. Confirm exact header on
+    # every frame and require an exact stable ID before opening an editor.
+    for step in range(60):
+        name = prefix + f'-scroll-{step:02d}'
+        screenshot(name)
+        image = output / f'{name}.ppm'
+        self_list_header(image)
+        try:
+            return self_title_entry(image)
+        except RuntimeError as error:
+            failure = error
+        before = chooser_viewport(image, (206, 146, 555, 586))
+        wheel_down_at(440, 320)
+        screenshot(name + '-after')
+        if chooser_viewport(output / f'{name}-after.ppm', (206, 146, 555, 586)) == before:
+            raise RuntimeError(f'ResourceEditor TEXT list stopped scrolling before exact key/ID: {failure}')
+    raise RuntimeError(f'ResourceEditor startup title row not found: {failure}')
+
+
+def self_title_editor(image, value):
+    return finder_rename_editor(image, value, 'ResourceEditor', SELF_TITLE_KEY,
+        value_resample=Image.Resampling.BICUBIC)
+
+
+def self_title_status(image, value, expected):
+    result = self_title_editor(image, value)
+    status = normalized(recognize(image, box=(83, 654, 1013, 679), layout='7'))
+    if status != normalized(expected):
+        raise RuntimeError(f'Expected ResourceEditor inspector status {expected!r}: {status}')
+    return result
+
+
+def open_self_title_inspector(value, name):
+    resedit_stage('verify installed ResourceEditor Resource Types and TEXT group')
+    types = wait_for_recognized('resedit-self-types',
+        lambda image: self_catalog_geometry(image) and image)
+    double_click(*find_self_text_type(types))
+    move_pointer(width - 64, height // 2)
+    wait_for_recognized('resedit-self-text-entries', lambda image: self_list_header(image))
+    resedit_stage('scroll installed ResourceEditor TEXT to browser.types.title stable ID 38c50dad')
+    xy = find_self_title_entry(name + '-entry')
+    double_click(*xy)
+    move_pointer(width - 64, height // 2)
+    return wait_for_recognized(name, lambda image: self_title_editor(image, value))
+
+
+def type_self_title(value, name):
+    click(600, 196)
+    key('alt-a')
+    for letter in value:
+        key(letter)
+    move_pointer(width - 64, height // 2)
+    return wait_for_recognized(name, lambda image: self_title_editor(image, value))
+
+
+def covered_self_text_list(image):
+    if normalized(recognize(image, box=(83, 42, 173, 56), layout='7')) != 'systemfolder':
+        raise RuntimeError('Expected Owner System Folder covering ResourceEditor TEXT list')
+    with Image.open(image) as source:
+        blank = source.convert('RGB').crop((608, 115, 633, 135))
+        if blank.getextrema() != ((238, 238), (238, 238), (236, 236)):
+            raise RuntimeError('ResourceEditor TEXT header is not safely exposed')
+    # The list was already validated and scrolled to the target. Depending
+    # on its row position, any of these exact neighboring self-specific
+    # stable IDs in the unoccluded lower viewport is a safe identity witness.
+    for name, identifier in (
+            ('editor.undo_save', '7eb7df1b'), ('editor.undo_graphic', '2cae591a'),
+            ('browser.types.window', '8609e121'), ('browser.entries.window', '2a939e12'),
+            ('browser.pixel.window', 'b5fe928a'), ('browser.pixel.canvas', '9496e26a'),
+            (SELF_TITLE_KEY, SELF_TITLE_ID), ('browser.types.title_suffix', '524cadf3'),
+            ('browser.types.open', '68c4274d'), ('browser.types.refresh', 'c925ddf0'),
+            ('browser.types.no_file', '34e4cc25'), ('browser.types.hint', 'dbe43184'),
+            ('browser.entries.title_suffix', 'f7b1781c'), ('browser.entries.hint', '7ae7218b'),
+            ('browser.entries.generic_icon', 'a07ab1d1')):
+        try:
+            self_visible_row(image, name, identifier, top=423, bottom=551)
+            return 620, 124
+        except RuntimeError:
+            pass
+    raise RuntimeError('No exact exposed ResourceEditor TEXT neighbor and stable ID')
+
+
+def prepare_self_reopen_list(image):
+    try:
+        self_title_entry(image)
+        return None
+    except RuntimeError:
+        return covered_self_text_list(image)
+
+
+def reopen_self_title(title, value, prefix, may_be_covered=False):
+    click(76, title[1])
+    move_pointer(width - 64, height // 2)
+    if may_be_covered:
+        xy = wait_for_recognized(prefix + '-before-raise', prepare_self_reopen_list)
+        if xy is not None:
+            click(*xy)
+            move_pointer(width - 64, height // 2)
+    xy = wait_for_recognized(prefix + '-list', self_title_entry)
+    double_click(*xy)
+    move_pointer(width - 64, height // 2)
+    return wait_for_recognized(prefix + '-editor', lambda image: self_title_editor(image, value))
+
+
+def verify_self_title_write():
+    open_self_title_inspector(SELF_TITLE_ORIGINAL, 'resedit-self-title-original')
+    resedit_stage('type replacement in locked ResourceEditor startup-title inspector')
+    _, save = type_self_title(SELF_TITLE_PROBE, 'resedit-self-title-locked-typed')
+    click(*save)
+    move_pointer(width - 64, height // 2)
+    resedit_stage('verify ResourceEditor self-edit denied while System Folder locked')
+    title, _ = wait_for_recognized('resedit-self-title-locked',
+        lambda image: self_title_status(image, SELF_TITLE_PROBE,
+            "Unlock the System Folder in Finder's Special menu first."))
+    reopen_self_title(title, SELF_TITLE_ORIGINAL, 'resedit-self-title-unchanged')
+    owner_unlock()
+    resedit_stage('verify original ResourceEditor startup-title inspector after Owner unlock')
+    wait_for_recognized('resedit-self-title-unlocked',
+        lambda image: self_title_editor(image, SELF_TITLE_ORIGINAL))
+    _, save = type_self_title(SELF_TITLE_PROBE, 'resedit-self-title-owner-typed')
+    click(*save)
+    move_pointer(width - 64, height // 2)
+    resedit_stage('verify successful native ResourceEditor self-edit Save')
+    title, _ = wait_for_recognized('resedit-self-title-saved',
+        lambda image: self_title_status(image, SELF_TITLE_PROBE, 'Saved. Restart the edited app.'))
+    resedit_stage('reopen ResourceEditor startup-title under original stable TEXT ID')
+    reopen_self_title(title, SELF_TITLE_PROBE, 'resedit-self-title-saved-reopened',
+        may_be_covered=True)
+    resedit_stage('ResourceEditor startup-title unlocked save and same-boot reopen passed')
+
+
 def native_system_about(image, expected):
     # Actual guest run 51642229367: about.frame=(145,80,725,639),
     # focused tab from x=139 through 297, y=58 through 77. The complete
@@ -1134,7 +1408,8 @@ if mode == '--open-only':
     connection.close()
     raise SystemExit(0)
 if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
-        '--resedit-system-write', '--resedit-system-restarted'):
+        '--resedit-system-write', '--resedit-system-restarted',
+        '--resedit-self-write', '--resedit-self-restarted'):
     try:
         if mode == '--resedit-system-about':
             if os.environ.get('OSTEN_WRITABLE_OVERLAY'):
@@ -1147,7 +1422,7 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         if mode == '--resedit-system-restarted':
             verify_native_system_about_after_boot()
         resedit_stage('locate Applications on the boot volume')
-        if mode in ('--resedit-restarted', '--resedit-system-restarted'):
+        if mode in ('--resedit-restarted', '--resedit-system-restarted', '--resedit-self-restarted'):
             xy = wait_for_recognized('resedit-boot-applications',
                 boot_volume_applications)
             double_click(*xy)
@@ -1198,7 +1473,16 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         # isn't always recognized by Tesseract and isn't needed here.
         key('esc')
         resedit_stage('verify the no-file Resource Types browser')
-        browser = wait_for_screen('resedit-browser', resedit_browser)
+        if mode in ('--resedit-self-write', '--resedit-self-restarted'):
+            move_pointer(width - 64, height // 2)
+            expected = SELF_TITLE_PROBE if mode == '--resedit-self-restarted' else SELF_TITLE_ORIGINAL
+            browser = wait_for_recognized('resedit-browser',
+                lambda image: self_startup_browser(image, expected))
+            if mode == '--resedit-self-restarted':
+                resedit_stage('persisted native ResourceEditor startup title and empty browser verified')
+                (output / 'resedit-self-title-native-after-boot.ppm').write_bytes(browser.read_bytes())
+        else:
+            browser = wait_for_screen('resedit-browser', resedit_browser)
         resedit_stage('reopen native chooser using the Resource Types Open button')
         # This is the shipped geometry. Require OCR confirmation within the
         # actual button, not another "Open" on an obscured window.
@@ -1208,6 +1492,16 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         folder_xy = wait_for_chooser_target(
             'resedit-reopened-panel', 'System Folder', ('Applications',))
         resedit_stage('open System Folder in the native chooser')
+        if mode in ('--resedit-self-write', '--resedit-self-restarted'):
+            choose_self_catalog(folder_xy)
+            if mode == '--resedit-self-write':
+                verify_self_title_write()
+                shutdown_after_save()
+            else:
+                open_self_title_inspector(SELF_TITLE_PROBE,
+                    'resedit-self-title-after-boot-editor')
+                resedit_stage('native ResourceEditor startup title and stable TEXT ID verified after clean boot')
+            raise SystemExit(0)
         double_click(*folder_xy)
         target = 'System' if mode in ('--resedit-system-about',
             '--resedit-system-write', '--resedit-system-restarted') else 'Finder'
