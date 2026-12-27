@@ -935,6 +935,35 @@ def self_catalog_geometry(image):
     return 185, 64, (165, 150, 245, 570)
 
 
+def locate_self_catalog_target(image, directory, target, sibling):
+    x, y, rows = chooser_geometry(image)
+    # Exact breadcrumb, with a wider crop for ResourceEditor.
+    label = recognize(image, layout='7', box=(x - 9, y + 38, x + 110, y + 64))
+    if normalized(label) != normalized(directory):
+        raise RuntimeError(f'Expected Resource Editor chooser directory {directory}: {label!r}')
+    if (directory, target, sibling) != ('ResourceEditor', 'Interface.ostr', 'ResourceIndex.osti'):
+        return locate_chooser_row(image, rows, target, (sibling,))
+
+    # On the actual native manifest chooser, whole-column nearest-neighbor
+    # OCR confuses the capital I in ResourceIndex with a lowercase l.
+    # Require the exact target row, then isolate the next native row's
+    # filename (not icon, size, date, or title) and use single-line bicubic
+    # OCR. Preserve both independent row and directory/header witnesses.
+    target_xy = locate_chooser_row(image, rows, target, ())
+    if not (y + 92 <= target_xy[1] <= y + 103):
+        raise RuntimeError('Expected Interface.ostr in first manifest row')
+    witness_box = (x - 6, y + 109, x + 114, y + 129)
+    if not (rows[0] <= witness_box[0] < witness_box[2] <= rows[2]
+            and rows[1] <= witness_box[1] < witness_box[3] <= rows[3]
+            and target_xy[1] + 8 < witness_box[1]):
+        raise RuntimeError('Manifest sibling row is outside native chooser or overlaps target')
+    witness = recognize(image, layout='7', box=witness_box,
+        resample=Image.Resampling.BICUBIC).strip()
+    if witness != sibling:
+        raise RuntimeError(f'Expected exact manifest sibling {sibling!r}, got {witness!r}')
+    return target_xy
+
+
 def choose_self_catalog(folder_xy):
     # Resource Editor is actually installed under Applications, NOT
     # System Folder (only Finder and System executables live there).
@@ -946,12 +975,7 @@ def choose_self_catalog(folder_xy):
             ('Resources', 'ResourceEditor', 'Finder', 'resedit-self-resources-folder'),
             ('ResourceEditor', 'Interface.ostr', 'ResourceIndex.osti', 'resedit-self-manifest-folder')):
         def validate(image):
-            x, y, rows = chooser_geometry(image)
-            # Exact breadcrumb, with a wider crop for ResourceEditor.
-            label = recognize(image, layout='7', box=(x - 9, y + 38, x + 110, y + 64))
-            if normalized(label) != normalized(directory):
-                raise RuntimeError(f'Expected Resource Editor chooser directory {directory}: {label!r}')
-            return locate_chooser_row(image, rows, target, (sibling,))
+            return locate_self_catalog_target(image, directory, target, sibling)
         resedit_stage(f'locate {target} in native {directory} chooser')
         xy = wait_for_recognized(name, validate)
         double_click(*xy)
