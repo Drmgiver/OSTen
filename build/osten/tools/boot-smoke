@@ -122,15 +122,11 @@ if [ "${OSTEN_RESEDIT_RESTARTED:-0}" != 1 ]; then
     printf 'screendump %s\nsendkey ret\n' "$output/welcome.ppm" \
         | socat -T 5 - "UNIX-CONNECT:$monitor" > "$output/monitor.log"
 else
-    # A live-system boot may show Welcome again, but do not send an
-    # unconditional Return into an already running Finder desktop.
+    # Preserve the first cold-boot observation. The Python restart gate
+    # verifies the native desktop or recognizes the exact Try it out button
+    # before sending any input, even if Welcome appears later.
     printf 'screendump %s\n' "$output/welcome.ppm" \
         | socat -T 5 - "UNIX-CONNECT:$monitor" > "$output/monitor.log"
-    test -s "$output/welcome.ppm"
-    welcome=$(tesseract "$output/welcome.ppm" stdout --psm 11 2>/dev/null)
-    if grep -qi 'Welcome' <<< "$welcome" && grep -qi 'Try it out' <<< "$welcome"; then
-        printf 'sendkey ret\n' | socat -T 5 - "UNIX-CONNECT:$monitor" >> "$output/monitor.log"
-    fi
 fi
 test -s "$output/welcome.ppm"
 sleep "${OSTEN_DESKTOP_WAIT_SECONDS:-90}"

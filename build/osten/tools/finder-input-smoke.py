@@ -602,6 +602,73 @@ def finder_special(image):
         box=(200, 0, 265, 25), layout='7')
 
 
+def restart_screen(image):
+    """Recognize the actual stock Welcome or usable OSTen desktop.
+
+    A boot splash, arbitrary text such as "Welcome", and a Finder menu
+    without the two desktop icons are not sufficient to permit input.
+    """
+    with Image.open(image) as source:
+        if source.size != (1280, 800):
+            return "unknown geometry"
+    def crop(box, layout='7'):
+        return normalized(recognize(image, layout=layout, box=box,
+            resample=Image.Resampling.BICUBIC))
+    if (normalized(recognize(image, box=(78, 0, 268, 25), layout='7'))
+            == 'fileeditviewspecial'
+            and normalized(recognize(image, box=(0, 40, 120, 145))) == 'home'
+            and normalized(recognize(image, box=(1150, 40, 1280, 145))) == 'osten'):
+        return 'desktop'
+    if (crop((325, 165, 438, 183)) == 'welcome'
+            and crop((325, 196, 500, 232)) == 'language'
+            and crop((520, 302, 940, 352))
+            == 'thankyoufortryingoutouroperatingsystemwehopeyoulllikeit'
+            and crop((894, 572, 948, 594)) == 'tryitout'):
+        return 'welcome'
+    return 'not ready'
+
+
+def await_restart_desktop(timeout=150):
+    # A cold boot can remain on the firmware/OS splash long after the fixed
+    # sleep in boot-smoke. Never send desktop input until it really exists.
+    # Do not reset the machine, rewrite the overlay, or retry a failed edit.
+    resedit_stage('wait for native Finder desktop after independent boot')
+    image = output / 'resedit-restart-readiness.ppm'
+    deadline = time.monotonic() + timeout
+    began = time.monotonic()
+    accepted_welcome = False
+    observations = []
+    try:
+        while True:
+            screenshot('resedit-restart-readiness')
+            state = restart_screen(image)
+            # QMP counters are read-only; preserve them for distinguishing
+            # a busy boot device from a stationary splash without guessing.
+            stats = command('query-blockstats')
+            observations.append({'elapsed_seconds': round(time.monotonic() - began, 2),
+                'screen': state, 'block_stats': stats})
+            if state == 'desktop':
+                (output / 'resedit-restart-desktop.ppm').write_bytes(image.read_bytes())
+                return
+            if state == 'welcome' and not accepted_welcome:
+                (output / 'resedit-restart-welcome.ppm').write_bytes(image.read_bytes())
+                # Use only the witnessed Try it out button, not Return or Install.
+                click(920, 582)
+                accepted_welcome = True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                status = command('query-status')
+                (output / 'resedit-restart-qmp-status.json').write_text(
+                    json.dumps(status) + '\n')
+                raise RuntimeError(
+                    f'Cold boot never reached native desktop: last screen {state}; '
+                    f'QEMU status {status.get("status", "unknown")}')
+            time.sleep(min(5, remaining))
+    finally:
+        (output / 'resedit-restart-readiness.json').write_text(
+            json.dumps(observations, indent=2) + '\n')
+
+
 def native_alert_frames(image):
     # OSTen's native BAlert draws a single black perimeter around a
     # light-grey modal box. Both Finder and System create their confirmation
@@ -1426,6 +1493,16 @@ command('qmp_capabilities')
 
 # Open the desktop volume directly. Command-O depends on the floating menu bar
 # having keyboard focus, which the boot sequence does not guarantee.
+# Restart acceptance must distinguish a failed native boot from a failed edit.
+if mode in ('--resedit-restarted', '--resedit-system-restarted',
+        '--resedit-self-restarted'):
+    try:
+        await_restart_desktop()
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        (output / 'resedit-error.txt').write_text(
+            ' '.join(str(error).split())[:350] + '\n')
+        connection.close()
+        raise
 double_click(width - 56, 75)
 screenshot('finder')
 if mode == '--open-only':
