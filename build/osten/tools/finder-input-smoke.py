@@ -660,6 +660,19 @@ def await_restart_desktop(timeout=150):
                 status = command('query-status')
                 (output / 'resedit-restart-qmp-status.json').write_text(
                     json.dumps(status) + '\n')
+                try:
+                    # HMP inspection only: no pause, reset, input, or write.
+                    # Preserve CPU thread locations without guessing the
+                    # guest's actual blocker from a static splash frame.
+                    cpus = command('query-cpus-fast')
+                    (output / 'resedit-restart-cpus.json').write_text(
+                        json.dumps(cpus, indent=2) + '\n')
+                    info = command('human-monitor-command',
+                        {'command-line': 'info registers'})
+                    (output / 'resedit-restart-registers.txt').write_text(info)
+                except (RuntimeError, OSError, ValueError) as diagnostic_error:
+                    (output / 'resedit-restart-cpu-error.txt').write_text(
+                        str(diagnostic_error) + '\n')
                 raise RuntimeError(
                     f'Cold boot never reached native desktop: last screen {state}; '
                     f'QEMU status {status.get("status", "unknown")}')
@@ -893,40 +906,129 @@ def prepare_system_reopen_list(image):
     return None
 
 
-def verify_unlocked_system_about():
+def verify_unlocked_system_about(save_change=True):
     open_system_about_inspector('About OSTen', 'resedit-system-about-original')
     owner_unlock()
     resedit_stage('verify original System About inspector after Owner unlock')
     wait_for_recognized('resedit-system-about-unlocked',
         lambda image: system_about_editor(image, 'About OSTen'))
-    resedit_stage('type and save the System About title replacement')
+    resedit_stage('type the System About title replacement')
     click(600, 196)
     key('alt-a')
     for letter in SYSTEM_ABOUT_PROBE:
         key(letter)
     move_pointer(width - 64, height // 2)
-    _, save = wait_for_recognized('resedit-system-about-owner-typed',
+    title, save = wait_for_recognized('resedit-system-about-owner-typed',
         lambda image: system_about_editor(image, SYSTEM_ABOUT_PROBE))
-    click(*save)
-    move_pointer(width - 64, height // 2)
-    resedit_stage('verify successful native System Save status')
-    title, _ = wait_for_recognized('resedit-system-about-saved',
-        lambda image: system_about_status(image, SYSTEM_ABOUT_PROBE,
-            'Saved. Restart the edited app.'))
-    resedit_stage('close System inspector and reopen same INFO ID after save')
+    # The paired control performs the same navigation, Owner unlock, text
+    # entry and close/reopen as the edited run, but never clicks Save.
+    # Read back the original value before shutdown so a control cannot
+    # accidentally become a second write acceptance.
+    expected = 'About OSTen'
+    prefix = 'resedit-system-about-control'
+    if save_change:
+        click(*save)
+        move_pointer(width - 64, height // 2)
+        resedit_stage('verify successful native System Save status')
+        title, _ = wait_for_recognized('resedit-system-about-saved',
+            lambda image: system_about_status(image, SYSTEM_ABOUT_PROBE,
+                'Saved. Restart the edited app.'))
+        expected = SYSTEM_ABOUT_PROBE
+        prefix = 'resedit-system-about-saved'
+    else:
+        # Match the normal save path's pointer movement, but do not
+        # invoke any action or write a resource. Closing discards the draft.
+        move_pointer(width - 64, height // 2)
+        resedit_stage('control: leave the typed replacement unsaved')
+    resedit_stage('close System inspector and reopen same INFO ID')
     click(76, title[1])
     move_pointer(width - 64, height // 2)
-    raise_at = wait_for_recognized('resedit-system-about-saved-before-raise',
+    raise_at = wait_for_recognized(prefix + '-before-raise',
         prepare_system_reopen_list)
     if raise_at is not None:
         click(*raise_at)
         move_pointer(width - 64, height // 2)
-    xy = wait_for_recognized('resedit-system-about-saved-list', system_about_entry)
+    xy = wait_for_recognized(prefix + '-list', system_about_entry)
     double_click(*xy)
     move_pointer(width - 64, height // 2)
-    wait_for_recognized('resedit-system-about-saved-editor',
-        lambda image: system_about_editor(image, SYSTEM_ABOUT_PROBE))
-    resedit_stage('System About unlocked save and same-boot reopen passed')
+    wait_for_recognized(prefix + '-editor',
+        lambda image: system_about_editor(image, expected))
+    resedit_stage('System About unlocked save and same-boot reopen passed'
+        if save_change else 'control: original System INFO value reopened without Save')
+
+
+def test_system_control_route():
+    """Host checks compare exact native input calls, not a fake VM pass."""
+    from unittest.mock import patch
+
+    def simulate(save_change, corrupt_control=False):
+        calls = []
+        displayed = 'About OSTen'
+        committed = displayed
+        typed = False
+        def click_stub(x, y):
+            nonlocal committed, displayed, typed
+            calls.append(('click', x, y))
+            if (x, y) == (800, 670):
+                committed = displayed
+            elif (x, y) == (76, 80):
+                displayed = committed
+                typed = False
+        def key_stub(letter):
+            nonlocal displayed, typed
+            calls.append(('key', letter))
+            if letter == 'alt-a':
+                displayed = ''
+                typed = True
+            elif typed:
+                displayed += letter
+        def editor_stub(image, value):
+            if displayed != value:
+                raise RuntimeError('value mismatch')
+            return ((100, 80), (800, 670))
+        def status_stub(image, value, status):
+            assert committed == value and status == 'Saved. Restart the edited app.'
+            return editor_stub(image, value)
+        def wait_stub(name, validate):
+            nonlocal committed, displayed
+            calls.append(('read', name))
+            if corrupt_control and name == 'resedit-system-about-control-editor':
+                committed = displayed = SYSTEM_ABOUT_PROBE
+            return validate(name)
+        with patch.dict(globals(), {
+                'open_system_about_inspector': lambda *a: calls.append(('open', *a)),
+                'owner_unlock': lambda: calls.append(('unlock',)),
+                'resedit_stage': lambda *a: None,
+                'move_pointer': lambda *a: None,
+                'click': click_stub,
+                'key': key_stub,
+                'wait_for_recognized': wait_stub,
+                'system_about_editor': editor_stub,
+                'system_about_status': status_stub,
+                'prepare_system_reopen_list': lambda image: None,
+                'system_about_entry': lambda image: (200, 160),
+                'double_click': lambda *a: calls.append(('double', *a)),
+                'width': 1280, 'height': 800}):
+            verify_unlocked_system_about(save_change)
+        return calls, committed
+
+    control, original = simulate(False)
+    edited, replacement = simulate(True)
+    assert original == 'About OSTen' and replacement == SYSTEM_ABOUT_PROBE
+    assert ('click', 800, 670) not in control
+    assert edited.count(('click', 800, 670)) == 1
+    # Both paths must reach the same original inspector, unlock, type,
+    # close and reopen via the stable entry; only the Save click differs.
+    assert [c for c in control if c[0] != 'read'] == [
+        c for c in edited if c[0] != 'read' and c != ('click', 800, 670)]
+    assert ('read', 'resedit-system-about-control-editor') in control
+    try:
+        simulate(False, corrupt_control=True)
+    except RuntimeError as error:
+        assert str(error) == 'value mismatch'
+    else:
+        raise AssertionError('Control accepted an altered value')
+    print('Paired System control input and unchanged readback fixtures passed')
 
 
 SELF_TITLE_KEY = 'browser.types.title'
@@ -1313,7 +1415,7 @@ def verify_finder_context_label(expected, prefix, root=None):
 def shutdown_after_save():
     # Native System menu shutdown, not QMP quit, so the guest unmounts the
     # writable image. Require QEMU's guest-generated shutdown event.
-    resedit_stage('request clean native shutdown of edited disposable VM')
+    resedit_stage('request clean native shutdown of disposable VM')
     # Use the same proven desktop-disk activation gesture as Owner unlock.
     double_click(width - 56, 75)
     move_pointer(width - 64, height // 2)
@@ -1477,6 +1579,10 @@ if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-shutdown':
     raise SystemExit(0)
 
 
+if sys.argv[1:] == ['--test-system-control']:
+    test_system_control_route()
+    raise SystemExit(0)
+
 monitor, output = sys.argv[1:3]
 mode = sys.argv[3] if len(sys.argv) > 3 else 'test'
 output = Path(output)
@@ -1495,7 +1601,7 @@ command('qmp_capabilities')
 # having keyboard focus, which the boot sequence does not guarantee.
 # Restart acceptance must distinguish a failed native boot from a failed edit.
 if mode in ('--resedit-restarted', '--resedit-system-restarted',
-        '--resedit-self-restarted'):
+        '--resedit-system-control-restarted', '--resedit-self-restarted'):
     try:
         await_restart_desktop()
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
@@ -1510,7 +1616,8 @@ if mode == '--open-only':
     raise SystemExit(0)
 if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         '--resedit-system-write', '--resedit-system-restarted',
-        '--resedit-self-write', '--resedit-self-restarted'):
+        '--resedit-self-write', '--resedit-self-restarted',
+        '--resedit-system-control', '--resedit-system-control-restarted'):
     try:
         if mode == '--resedit-system-about':
             if os.environ.get('OSTEN_WRITABLE_OVERLAY'):
@@ -1523,7 +1630,8 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         if mode == '--resedit-system-restarted':
             verify_native_system_about_after_boot()
         resedit_stage('locate Applications on the boot volume')
-        if mode in ('--resedit-restarted', '--resedit-system-restarted', '--resedit-self-restarted'):
+        if mode in ('--resedit-restarted', '--resedit-system-restarted',
+                '--resedit-system-control-restarted', '--resedit-self-restarted'):
             xy = wait_for_recognized('resedit-boot-applications',
                 boot_volume_applications)
             double_click(*xy)
@@ -1605,16 +1713,22 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
             raise SystemExit(0)
         double_click(*folder_xy)
         target = 'System' if mode in ('--resedit-system-about',
-            '--resedit-system-write', '--resedit-system-restarted') else 'Finder'
+            '--resedit-system-write', '--resedit-system-restarted',
+            '--resedit-system-control', '--resedit-system-control-restarted') else 'Finder'
         target_xy = find_in_system_chooser(target)
         resedit_stage(f'select installed {target} in the native chooser')
         double_click(*target_xy)
         if mode == '--resedit-system-about':
             verify_system_about_locked()
             raise SystemExit(0)
-        if mode == '--resedit-system-write':
-            verify_unlocked_system_about()
+        if mode in ('--resedit-system-write', '--resedit-system-control'):
+            verify_unlocked_system_about(save_change=mode == '--resedit-system-write')
             shutdown_after_save()
+            raise SystemExit(0)
+        if mode == '--resedit-system-control-restarted':
+            open_system_about_inspector('About OSTen',
+                'resedit-system-about-control-after-boot-editor')
+            resedit_stage('control: native desktop and unchanged stable INFO ID verified after clean boot')
             raise SystemExit(0)
         if mode == '--resedit-system-restarted':
             open_system_about_inspector(SYSTEM_ABOUT_PROBE,

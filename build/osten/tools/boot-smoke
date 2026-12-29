@@ -22,8 +22,12 @@ command -v socat >/dev/null
 
 # Keep standard preview runs disposable. ResEdit round trips may opt in
 # to a second file that survives this QEMU process and can be booted again.
+if [ "${OSTEN_SYSTEM_CONTROL:-0}" = 1 ] && [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" != 1 ]; then
+    echo 'System no-save control requires the System write test route' >&2
+    exit 2
+fi
 if [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
-    if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_ABOUT:-0}" = 1 ]; then
+    if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_ABOUT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SELF_WRITE:-0}" = 1 ]; then
         echo 'System write acceptance must run separately from Finder and locked System' >&2
         exit 2
     fi
@@ -145,9 +149,15 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" =
             test -s "$output/resedit-self-title-native-after-boot.ppm"
             test -s "$output/resedit-self-title-after-boot-editor.ppm"
         elif [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
-            python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-restarted
-            test -s "$output/resedit-system-about-native-after-boot.ppm"
-            test -s "$output/resedit-system-about-after-boot-editor.ppm"
+            if [ "${OSTEN_SYSTEM_CONTROL:-0}" = 1 ]; then
+                python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-control-restarted
+                test -s "$output/resedit-restart-desktop.ppm"
+                test -s "$output/resedit-system-about-control-after-boot-editor.ppm"
+            else
+                python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-restarted
+                test -s "$output/resedit-system-about-native-after-boot.ppm"
+                test -s "$output/resedit-system-about-after-boot-editor.ppm"
+            fi
         else
             python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-restarted
             test -s "$output/resedit-finder-rename-after-boot.ppm"
@@ -160,9 +170,16 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" =
             test -s "$output/resedit-self-title-saved.ppm"
             test -s "$output/resedit-self-title-saved-reopened-editor.ppm"
         elif [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
-            python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-write
-            test -s "$output/resedit-system-about-saved.ppm"
-            test -s "$output/resedit-system-about-saved-editor.ppm"
+            if [ "${OSTEN_SYSTEM_CONTROL:-0}" = 1 ]; then
+                python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-control
+                test -s "$output/resedit-system-about-owner-typed.ppm"
+                test -s "$output/resedit-system-about-control-editor.ppm"
+                test ! -e "$output/resedit-system-about-saved.ppm"
+            else
+                python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-write
+                test -s "$output/resedit-system-about-saved.ppm"
+                test -s "$output/resedit-system-about-saved-editor.ppm"
+            fi
         else
             python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-open
         fi
@@ -194,7 +211,7 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" =
             exit 1
         fi
         cp "$output/restarted/resedit-stage.txt" "$output/resedit-stage.txt"
-        echo "Saved native resource write and clean-boot screenshots to $output"
+        echo "Saved native resource acceptance and clean-boot screenshots to $output"
         exit 0
     fi
 elif [ "${OSTEN_VERIFY_SYSTEM_ABOUT:-0}" = 1 ]; then

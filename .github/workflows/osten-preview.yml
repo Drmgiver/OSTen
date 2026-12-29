@@ -68,6 +68,9 @@ jobs:
             libzstd-dev libgmp-dev libmpfr-dev libmpc-dev qemu-system-x86 qemu-utils \
             socat python3-pil tesseract-ocr
 
+      - name: Validate paired System control input path
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-system-control
+
       - name: Check out Haiku buildtools
         run: |
           git clone --depth 1 https://github.com/haiku/buildtools.git ../buildtools
@@ -183,11 +186,23 @@ jobs:
           fi
 
       - name: Verify installed System About title and locked Save denial
+        id: locked-system
         run: |
           OSTEN_VERIFY_SYSTEM_ABOUT=1 bash build/osten/tools/boot-smoke \
             generated.x86_64/osten-preview.image preview-system-about
 
+      # Same raw baseline, separate fresh writable overlays. The control
+      # follows the System route and Owner unlock but discards the typed
+      # replacement without Save, then checks unchanged INFO on cold boot.
+      - name: Compare System no-save control with a clean cold boot
+        id: system-control
+        run: |
+          OSTEN_SYSTEM_CONTROL=1 OSTEN_VERIFY_SYSTEM_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-system-control.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-system-control
+
       - name: Verify unlocked System About edit in a separate writable VM and cold boot
+        id: system-write
+        if: ${{ !cancelled() && steps.locked-system.outcome == 'success' }}
         run: |
           if ! OSTEN_VERIFY_SYSTEM_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-system-write.qcow2" \
             bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-system-write; then
@@ -201,7 +216,11 @@ jobs:
             exit 1
           fi
 
+      # A System cold-boot failure does not establish a failure of the
+      # independent self-edit overlay. Run it even if either comparison arm
+      # failed, provided the prerequisite locked acceptance succeeded.
       - name: Verify ResEdit self-edit in a separate writable VM and cold boot
+        if: ${{ !cancelled() && steps.locked-system.outcome == 'success' }}
         run: |
           if ! OSTEN_VERIFY_SELF_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-self-write.qcow2" \
             bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-self-write; then
@@ -224,6 +243,7 @@ jobs:
             preview-boot/
             preview-resedit/
             preview-system-about/
+            preview-system-control/
             preview-system-write/
             preview-self-write/
           if-no-files-found: warn
