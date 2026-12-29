@@ -1179,8 +1179,19 @@ def self_list_header(image):
 def self_visible_row(image, name, identifier, top=146, bottom=570):
     # Locate the key by text, never by its ordinal index or mouse coordinate.
     # Validate its entire line and the separately drawn ID on the same row.
-    x, y = locate_text(image, name, exact=True, min_top=top, max_top=bottom,
-        box=(206, top, 555, min(bottom + 8, 586)), layout='11')
+    try:
+        x, y = locate_text(image, name, exact=True, min_top=top, max_top=bottom,
+            box=(206, top, 555, min(bottom + 8, 586)), layout='11')
+    except RuntimeError:
+        # A selected blue row can disappear from sparse OCR of the narrow
+        # text column (run 52590087451), even though the exact key and ID
+        # remain visibly intact. Include the surrounding native list pane
+        # for localization only. Keep the click constrained to the original
+        # text column and require both exact cropped line witnesses below.
+        x, y = locate_text(image, name, exact=True, min_top=top, max_top=bottom,
+            box=(119, 83, 712, 613), layout='11')
+        if not (206 <= x < 555 and top <= y < bottom):
+            raise RuntimeError('ResourceEditor TEXT candidate outside visible list row')
     key_text = normalized(recognize(image, box=(206, y - 10, 555, y + 9),
         layout='7', resample=Image.Resampling.BICUBIC))
     if key_text != normalized(name):
@@ -1497,6 +1508,11 @@ def open_folder_named(name, source_image):
     x, y = locate_text(source_image, name)
     double_click(x, y)
     return x, y
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-self-title':
+    print(*self_title_entry(Path(sys.argv[2])))
+    raise SystemExit(0)
 
 
 if len(sys.argv) >= 4 and sys.argv[1] == '--probe-resedit-chooser':
