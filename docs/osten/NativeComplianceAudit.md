@@ -539,3 +539,59 @@ Finder rather than a fixture file. It expects Finder's Resource Types window
 and opens the TEXT group. Each transition preserves its guest screenshot and
 OCR, including a distinct stage for an unsupported or missing catalog.
 This is a read-only guest test, not an edit/save/relaunch acceptance result.
+
+## December 30 resource-editability acceptance matrix
+
+The Owner's current acceptance is narrower than the complete Software Standard:
+all non-executable user-facing Finder, System and Resource Editor resources
+must be indexed, discoverable, editable by ResEdit and consumed after save
+and restart. Active-app menu latency, third-party packaging, bundled Haiku
+application conversion and executable plugin protocols are separate work.
+This does not remove menu/shortcut **resource editability** from the scope.
+
+Exact draft run [52634784217](https://github.com/Drmgiver/OSTen/actions/runs/52634784217)
+(head 52080a4) verified three independent native resource round trips:
+Finder TEXT `label.context.rename` (214012b4), System INFO
+`about.title` (cbf9fad7), and Resource Editor TEXT
+`browser.types.title` (38c50dad). The latter's actual cold-boot browser
+title was `reseditprobe`, and its reopened inspector retained that value.
+System's no-Save control also retained `About OSTen` after cold boot.
+These are representative resource edits, not evidence that every type or
+all UI literals have been covered.
+
+The installed typed indexes currently contain 221 Finder, 309 System and
+652 Resource Editor entries (1,182 total). Their per-owner coverage is:
+
+| Type | Finder | System | ResEdit | Verified interaction / next representative test |
+| --- | ---: | ---: | ---: | --- |
+| TEXT | 21 | 52 | 364 | Finder context and ResEdit startup titles verified; sample additional dialog captions |
+| INFO | 0 | 33 | 0 | System About title verified; numeric metadata and formatting remain |
+| COLR | 46 | 40 | 34 | Dedicated editor; System About paper round trip staged below, other owners pending |
+| ICON | 6 | 1 | 0 | Pixel editor; Finder Trash state and System icon persistence pending |
+| IMAG | 0 | 2 | 0 | Pixel editor; System wordmark persistence pending |
+| MENU | 25 | 30 | 6 | Sequence editor and property inspector; native order, label and exact dispatch pending |
+| KEYS | 5 | 0 | 3 | Property inspector; native command mapping and conflict behavior pending |
+| DLOG | 68 | 24 | 31 | Layout editor for .controls, inspector for fields; actual dialog relocation pending |
+| NTFY | 0 | 10 | 0 | Layout editor for .controls, inspector for fields; native notification pending |
+| WLAY | 37 | 41 | 155 | Layout editor for .controls, inspector for other fields; native geometry pending |
+| FONT | 6 | 27 | 0 | Property inspector; font family/style/size runtime effect pending |
+| CTRL | 0 | 32 | 0 | Property inspector; Control Strip presentation pending |
+| NUMB | 7 | 17 | 59 | Property inspector; numeric geometry and appearance consumption pending |
+
+The new independent System COLR route is deliberately **not** marked
+verified until its guest succeeds. It opens the native About window and
+checks the original paper RGB (242,242,238), uses the installed System
+COLR browser to locate `about.color.paper` (19c13462), checks the color
+editor's preview, attempts a locked Save and reloads the unchanged value,
+then explicitly unlocks through Finder. It saves (0,242,238) using the
+native red slider, reloads the manifest via Revert, shuts down through
+System and reboots the same disposable overlay. It must observe the
+unchanged About title and native body plus exact changed RGB in three
+separate paper regions, then reopen the same stable COLR entry and verify
+the RGB preview. No product resource or default appearance is changed.
+
+Source audit remains open: literal-binding preflight covers known indexed
+lookups, but dynamically generated keys, direct view/draw construction,
+fallback art, window controls and runtime behavior still need examination.
+A type count or green representative test cannot establish all-resource
+coverage; record further source gaps and actual owner-consumption tests.

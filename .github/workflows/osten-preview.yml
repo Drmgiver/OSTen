@@ -234,6 +234,15 @@ jobs:
             exit 1
           fi
 
+      # Non-text coverage is a separate disposable overlay; prior text
+      # acceptance remains independently observable.
+      - name: Verify System native COLR edit and About paper after cold boot
+        if: ${{ !cancelled() && steps.locked-system.outcome == 'success' }}
+        run: |
+          python3 build/osten/tools/finder-input-smoke.py --test-color-pixel-witness
+          OSTEN_SYSTEM_COLOR=1 OSTEN_VERIFY_SYSTEM_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-system-color.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-system-color
+
       - name: Save preview boot evidence
         if: always()
         uses: actions/upload-artifact@v6
@@ -246,5 +255,6 @@ jobs:
             preview-system-control/
             preview-system-write/
             preview-self-write/
+            preview-system-color/
           if-no-files-found: warn
           retention-days: 7

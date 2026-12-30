@@ -819,7 +819,7 @@ def finder_unlocked_folder(image):
     return True
 
 
-def owner_unlock(require_finder_default=False):
+def owner_unlock(require_finder_default=False, raise_inspector=True):
     resedit_stage('activate Finder for intentional Owner unlock')
     double_click(width - 56, 75)
     move_pointer(width - 64, height // 2)
@@ -850,6 +850,8 @@ def owner_unlock(require_finder_default=False):
     resedit_stage('verify Finder opened the unlocked System Folder')
     wait_for_recognized('resedit-finder-unlocked-folder', finder_unlocked_folder)
 
+    if not raise_inspector:
+        return
     # The inspector is wider than Finder's stock folder windows. Confirm
     # its exposed Save button before raising it via the blank preview pane.
     inspector = output / 'resedit-finder-unlocked-folder.ppm'
@@ -1166,17 +1168,17 @@ def find_self_text_type(image):
         image = output / f'{name}.ppm'
 
 
-def self_list_header(image):
+def self_list_header(image, kind="TEXT"):
     if normalized(recognize(image, box=(78, 0, 268, 25), layout='7')) != 'file':
         raise RuntimeError('ResEdit is not the active native application')
-    locate_text(image, 'TEXT Resources', min_top=0, exact=True,
+    locate_text(image, f'{kind} Resources', min_top=0, exact=True,
         box=(150, 86, 270, 104), layout='7')
     hint = normalized(recognize(image, box=(132, 114, 430, 140), layout='7'))
     if hint != 'doubleclickaresourcetoopenitseditor':
-        raise RuntimeError('Expected native ResourceEditor TEXT entries list')
+        raise RuntimeError(f'Expected native ResourceEditor {kind} entries list')
 
 
-def self_visible_row(image, name, identifier, top=146, bottom=570):
+def self_visible_row(image, name, identifier, top=146, bottom=570, kind="TEXT"):
     # Locate the key by text, never by its ordinal index or mouse coordinate.
     # Validate its entire line and the separately drawn ID on the same row.
     try:
@@ -1191,15 +1193,15 @@ def self_visible_row(image, name, identifier, top=146, bottom=570):
         x, y = locate_text(image, name, exact=True, min_top=top, max_top=bottom,
             box=(119, 83, 712, 613), layout='11')
         if not (206 <= x < 555 and top <= y < bottom):
-            raise RuntimeError('ResourceEditor TEXT candidate outside visible list row')
+            raise RuntimeError(f'ResourceEditor {kind} candidate outside visible list row')
     key_text = normalized(recognize(image, box=(206, y - 10, 555, y + 9),
         layout='7', resample=Image.Resampling.BICUBIC))
     if key_text != normalized(name):
-        raise RuntimeError(f'Wrong complete ResourceEditor TEXT key: {key_text}')
+        raise RuntimeError(f'Wrong complete ResourceEditor {kind} key: {key_text}')
     detail = normalized(recognize(image, box=(206, y + 10, 555, y + 31),
         layout='7', resample=Image.Resampling.BICUBIC))
-    if detail != 'textresourceid' + identifier:
-        raise RuntimeError(f'Wrong ResourceEditor TEXT ID for {name}: {detail}')
+    if detail != kind.lower() + 'resourceid' + identifier:
+        raise RuntimeError(f'Wrong ResourceEditor {kind} ID for {name}: {detail}')
     return x, y
 
 
@@ -1371,7 +1373,156 @@ def native_system_about(image, expected):
     return True
 
 
-def verify_native_system_about_after_boot():
+SYSTEM_COLOR_KEY = "about.color.paper"
+SYSTEM_COLOR_ID = "19c13462"
+SYSTEM_COLOR_DEFAULT = (242, 242, 238)
+SYSTEM_COLOR_PROBE = (0, 242, 238)
+
+
+def require_rgb_patch(image, box, expected):
+    with Image.open(image) as source:
+        actual = source.convert("RGB").crop(box).getextrema()
+    if actual != tuple((channel, channel) for channel in expected):
+        raise RuntimeError(f"Expected uniform RGB {expected} in {box}, got {actual}")
+
+
+def color_editor(image, expected, saved=False):
+    if normalized(recognize(image, box=(78, 0, 268, 25), layout="7")) != "file":
+        raise RuntimeError("ResEdit is not the active native application")
+    locate_text(image, SYSTEM_COLOR_KEY + " Color Editor", min_top=0, exact=True,
+        box=(205, 122, 485, 146), layout="7")
+    hint = normalized(recognize(image, box=(208, 153, 666, 183), layout="7"))
+    if hint != normalized("Move the sliders to change the selected RGB resource"):
+        raise RuntimeError(f"Expected dedicated native RGB editor: {hint}")
+    for label, y in (("Red", 193), ("Green", 257), ("Blue", 321)):
+        locate_text(image, label, exact=True, box=(208, y, 340, y + 24), layout="7")
+    require_rgb_patch(image, (580, 228, 653, 345), expected)
+    status = normalized(recognize(image, box=(208, 452, 666, 487), layout="7"))
+    witness = ("Saved. Restart the application to reload" if saved
+        else "The preview reflects your selected values")
+    if status != normalized(witness):
+        raise RuntimeError(f"Expected color editor status {witness!r}: {status}")
+    revert = locate_text(image, "Revert", exact=True, box=(450, 408, 548, 443), layout="7")
+    save = locate_text(image, "Save", exact=True, box=(568, 408, 672, 443), layout="7")
+    return revert, save
+
+
+def find_system_color_row(prefix):
+    # Bound scrolling to the COLR viewport and require the exact key and
+    # stable ID in the same row, not a similarly named palette entry.
+    for step in range(24):
+        name = prefix + f"-scroll-{step:02d}"
+        screenshot(name)
+        image = output / f"{name}.ppm"
+        self_list_header(image, "COLR")
+        try:
+            return self_visible_row(image, SYSTEM_COLOR_KEY, SYSTEM_COLOR_ID, kind="COLR")
+        except RuntimeError as error:
+            failure = error
+        before = chooser_viewport(image, (206, 146, 555, 586))
+        wheel_down_at(440, 320)
+        screenshot(name + "-after")
+        if chooser_viewport(output / f"{name}-after.ppm", (206, 146, 555, 586)) == before:
+            raise RuntimeError(f"System COLR list stopped before exact key/ID: {failure}")
+    raise RuntimeError(f"System COLR row not found: {failure}")
+
+
+def open_system_color_editor(expected, prefix):
+    resedit_stage("open the installed System COLR resource group")
+    types = wait_for_recognized(prefix + "-types",
+        lambda image: finder_catalog_geometry(image, "System") and image)
+    double_click(*find_finder_text_type(types, "System", "COLR"))
+    move_pointer(width - 64, height // 2)
+    wait_for_recognized(prefix + "-entries", lambda image: self_list_header(image, "COLR"))
+    resedit_stage("locate about.color.paper with stable COLR ID 19c13462")
+    double_click(*find_system_color_row(prefix))
+    move_pointer(width - 64, height // 2)
+    return wait_for_recognized(prefix + "-editor", lambda image: color_editor(image, expected))
+
+
+def color_lock_alert(image):
+    witness = "Unlock System Folder Access from Finder's Special menu first."
+    matches = []
+    for left, top, right, bottom in native_alert_frames(image):
+        body = normalized(recognize(image, box=(left + 62, top + 13,
+            right - 18, bottom - 52), layout="6"))
+        buttons = (left + 62, bottom - 39, right - 14, bottom - 20)
+        if body != normalized(witness) or normalized(recognize(image, box=buttons,
+                layout="7")) != "ok":
+            continue
+        matches.append(locate_text(image, "OK", exact=True, min_top=100,
+            box=buttons, layout="7"))
+    if len(matches) != 1:
+        raise RuntimeError("Expected one native locked System Folder alert")
+    return matches[0]
+
+
+def set_color_red_minimum():
+    # BSlider constrains a click at the left edge of its own frame to
+    # the minimum position. Verify the exact resulting RGB before Save.
+    click(210, 226)
+    move_pointer(width - 64, height // 2)
+
+
+def verify_system_color_write():
+    open_system_color_editor(SYSTEM_COLOR_DEFAULT, "resedit-system-color-original")
+    resedit_stage("attempt a dedicated COLR Save while locked")
+    set_color_red_minimum()
+    revert, save = wait_for_recognized("resedit-system-color-locked-typed",
+        lambda image: color_editor(image, SYSTEM_COLOR_PROBE))
+    click(*save)
+    move_pointer(width - 64, height // 2)
+    ok = wait_for_recognized("resedit-system-color-denied", color_lock_alert)
+    click(*ok)
+    move_pointer(width - 64, height // 2)
+    # Revert performs _Load from the installed manifest, proving the
+    # denial preserved the original RGB rather than just the preview.
+    revert, _ = wait_for_recognized("resedit-system-color-denied-editor",
+        lambda image: color_editor(image, SYSTEM_COLOR_PROBE))
+    click(*revert)
+    move_pointer(width - 64, height // 2)
+    wait_for_recognized("resedit-system-color-unchanged",
+        lambda image: color_editor(image, SYSTEM_COLOR_DEFAULT))
+    owner_unlock(raise_inspector=False)
+    # Finder's unlocked folder is narrower than the color preview. Use
+    # only its independently verified exposed noninteractive sample.
+    frame = output / "resedit-finder-unlocked-folder.ppm"
+    require_rgb_patch(frame, (580, 228, 653, 345), SYSTEM_COLOR_DEFAULT)
+    click(620, 285)
+    move_pointer(width - 64, height // 2)
+    wait_for_recognized("resedit-system-color-unlocked",
+        lambda image: color_editor(image, SYSTEM_COLOR_DEFAULT))
+    resedit_stage("save distinctive System RGB through the native color editor")
+    set_color_red_minimum()
+    revert, save = wait_for_recognized("resedit-system-color-owner-typed",
+        lambda image: color_editor(image, SYSTEM_COLOR_PROBE))
+    click(*save)
+    move_pointer(width - 64, height // 2)
+    revert, _ = wait_for_recognized("resedit-system-color-saved",
+        lambda image: color_editor(image, SYSTEM_COLOR_PROBE, saved=True))
+    click(*revert)
+    move_pointer(width - 64, height // 2)
+    wait_for_recognized("resedit-system-color-readback",
+        lambda image: color_editor(image, SYSTEM_COLOR_PROBE))
+    resedit_stage("System COLR saved and reloaded from installed manifest")
+
+
+def native_system_about_color(image, expected):
+    # Verify the native unchanged About title and independent body
+    # witnesses, then test uniform paper pixels in separated regions.
+    locate_text(image, "About OSTen", min_top=0, exact=True,
+        box=(162, 58, 300, 78), layout="7")
+    for label, box in (
+            ("Developer Preview", (430, 99, 690, 120)),
+            ("Native OSTen desktop", (430, 139, 710, 160))):
+        if normalized(recognize(image, box=box, layout="7")) != normalized(label):
+            raise RuntimeError(f"Expected native About body {label!r}")
+    for patch in ((650, 85, 710, 100), (650, 160, 710, 170), (150, 84, 162, 99)):
+        require_rgb_patch(image, patch, expected)
+    return True
+
+
+def verify_native_system_about_after_boot(color_expected=None):
     resedit_stage('open System About command after independent boot')
     wait_for_recognized('resedit-system-after-boot-root', finder_special)
     click(43, 12)
@@ -1384,9 +1535,14 @@ def verify_native_system_about_after_boot():
     xy = wait_for_recognized('resedit-system-about-menu-after-boot', about_menu)
     click(*xy)
     move_pointer(width - 64, height // 2)
-    resedit_stage('verify actual native About window uses persisted title')
-    wait_for_recognized('resedit-system-about-native-after-boot',
-        lambda image: native_system_about(image, SYSTEM_ABOUT_PROBE))
+    if color_expected is None:
+        resedit_stage('verify actual native About window uses persisted title')
+        wait_for_recognized('resedit-system-about-native-after-boot',
+            lambda image: native_system_about(image, SYSTEM_ABOUT_PROBE))
+    else:
+        resedit_stage("verify native About paper RGB and unchanged title")
+        wait_for_recognized("resedit-system-color-native-after-boot",
+            lambda image: native_system_about_color(image, color_expected))
     # Use the witnessed window tab's close box, then re-activate Finder.
     click(149, 68)
     double_click(width - 56, 75)
@@ -1510,6 +1666,31 @@ def open_folder_named(name, source_image):
     return x, y
 
 
+if sys.argv[1:] == ["--test-color-pixel-witness"]:
+    import tempfile
+    with tempfile.TemporaryDirectory() as directory:
+        sample = Path(directory) / "sample.png"
+        canvas = Image.new("RGB", (1280, 800), SYSTEM_COLOR_PROBE)
+        canvas.save(sample)
+        require_rgb_patch(sample, (650, 85, 710, 100), SYSTEM_COLOR_PROBE)
+        try:
+            require_rgb_patch(sample, (650, 85, 710, 100), SYSTEM_COLOR_DEFAULT)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("default color accepted as changed")
+        canvas.putpixel((680, 90), SYSTEM_COLOR_DEFAULT)
+        canvas.save(sample)
+        try:
+            require_rgb_patch(sample, (650, 85, 710, 100), SYSTEM_COLOR_PROBE)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("partial patch accepted as exact RGB")
+    print("Exact RGB witness rejects wrong and partial colors")
+    raise SystemExit(0)
+
+
 if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-self-title':
     print(*self_title_entry(Path(sys.argv[2])))
     raise SystemExit(0)
@@ -1617,7 +1798,8 @@ command('qmp_capabilities')
 # having keyboard focus, which the boot sequence does not guarantee.
 # Restart acceptance must distinguish a failed native boot from a failed edit.
 if mode in ('--resedit-restarted', '--resedit-system-restarted',
-        '--resedit-system-control-restarted', '--resedit-self-restarted'):
+        '--resedit-system-control-restarted', '--resedit-self-restarted',
+        '--resedit-system-color-restarted'):
     try:
         await_restart_desktop()
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
@@ -1633,7 +1815,8 @@ if mode == '--open-only':
 if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         '--resedit-system-write', '--resedit-system-restarted',
         '--resedit-self-write', '--resedit-self-restarted',
-        '--resedit-system-control', '--resedit-system-control-restarted'):
+        '--resedit-system-control', '--resedit-system-control-restarted',
+        '--resedit-system-color-write', '--resedit-system-color-restarted'):
     try:
         if mode == '--resedit-system-about':
             if os.environ.get('OSTEN_WRITABLE_OVERLAY'):
@@ -1645,9 +1828,16 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
             verify_finder_context_label(FINDER_RENAME_PROBE, 'resedit-finder-context-label')
         if mode == '--resedit-system-restarted':
             verify_native_system_about_after_boot()
+        if mode == '--resedit-system-color-restarted':
+            verify_native_system_about_after_boot(SYSTEM_COLOR_PROBE)
+        if mode == '--resedit-system-color-write':
+            verify_native_system_about_after_boot(SYSTEM_COLOR_DEFAULT)
+            (output / "resedit-system-color-native-before-write.ppm").write_bytes(
+                (output / "resedit-system-color-native-after-boot.ppm").read_bytes())
         resedit_stage('locate Applications on the boot volume')
         if mode in ('--resedit-restarted', '--resedit-system-restarted',
-                '--resedit-system-control-restarted', '--resedit-self-restarted'):
+                '--resedit-system-control-restarted', '--resedit-self-restarted',
+                '--resedit-system-color-write', '--resedit-system-color-restarted'):
             xy = wait_for_recognized('resedit-boot-applications',
                 boot_volume_applications)
             double_click(*xy)
@@ -1730,10 +1920,19 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         double_click(*folder_xy)
         target = 'System' if mode in ('--resedit-system-about',
             '--resedit-system-write', '--resedit-system-restarted',
-            '--resedit-system-control', '--resedit-system-control-restarted') else 'Finder'
+            '--resedit-system-control', '--resedit-system-control-restarted',
+            '--resedit-system-color-write', '--resedit-system-color-restarted') else 'Finder'
         target_xy = find_in_system_chooser(target)
         resedit_stage(f'select installed {target} in the native chooser')
         double_click(*target_xy)
+        if mode == '--resedit-system-color-write':
+            verify_system_color_write()
+            shutdown_after_save()
+            raise SystemExit(0)
+        if mode == '--resedit-system-color-restarted':
+            open_system_color_editor(SYSTEM_COLOR_PROBE, "resedit-system-color-after-boot")
+            resedit_stage("Native System COLR and stable ID verified after clean boot")
+            raise SystemExit(0)
         if mode == '--resedit-system-about':
             verify_system_about_locked()
             raise SystemExit(0)
