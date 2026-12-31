@@ -682,17 +682,19 @@ def await_restart_desktop(timeout=150):
             json.dumps(observations, indent=2) + '\n')
 
 
-def native_alert_frames(image):
+def native_alert_frames(image, center=None):
     # OSTen's native BAlert draws a single black perimeter around a
     # light-grey modal box. Both Finder and System create their confirmation
     # from application loopers, so BAlert::AlertPosition centers it on the
-    # screen horizontally. Locate the real perimeter rather than assuming
-    # the same height for a one-line and three-line confirmation.
+    # screen horizontally by default; a window looper centers on its parent.
+    # Locate the real perimeter rather than assuming the same alert height.
     with Image.open(image) as source:
         screen = source.convert('RGB')
     w, h = screen.size
     px = screen.load()
-    center = w // 2
+    center = w // 2 if center is None else center
+    if not 0 <= center < w:
+        return
     black = (0, 0, 0)
     for top in range(60, min(h // 2, 400)):
         if px[center, top] != black:
@@ -1454,7 +1456,10 @@ def open_system_color_editor(expected, prefix):
 def color_lock_alert(image):
     witness = "Unlock System Folder Access from Finder's Special menu first."
     matches = []
-    for left, top, right, bottom in native_alert_frames(image):
+    # ColorEditorWindow creates this BAlert from its own looper. The
+    # native editor frame spans x=184..706; the observed dialog is thus
+    # centered on the parent (x=445), not the framebuffer midpoint.
+    for left, top, right, bottom in native_alert_frames(image, center=445):
         body = normalized(recognize(image, box=(left + 62, top + 13,
             right - 18, bottom - 52), layout="6"))
         buttons = (left + 62, bottom - 39, right - 14, bottom - 20)
@@ -1706,7 +1711,22 @@ if sys.argv[1:] == ["--test-color-pixel-witness"]:
             pass
         else:
             raise AssertionError("partial patch accepted as exact RGB")
-    print("Exact System color title and RGB witnesses passed")
+        # Native alert perimeter extracted from the witnessed window-relative
+        # geometry. The same detector still defaults to screen-center alerts.
+        from PIL import ImageDraw
+        for center in (445, 640):
+            alert = Image.new("RGB", (1280, 800), (51, 99, 143))
+            draw = ImageDraw.Draw(alert)
+            frame = (center - 175, 200, center + 175, 302)
+            draw.rectangle(frame, fill=(216, 216, 216), outline=(0, 0, 0))
+            alert.putpixel((frame[0] + 1, frame[1] + 1), (255, 255, 255))
+            alert.save(sample)
+            assert list(native_alert_frames(sample, center=center)) == [frame]
+            assert list(native_alert_frames(sample)) == ([frame] if center == 640 else [])
+            alert.putpixel((frame[0], 250), (216, 216, 216))
+            alert.save(sample)
+            assert not list(native_alert_frames(sample, center=center))
+    print("Exact System color title, RGB and alert geometry witnesses passed")
     raise SystemExit(0)
 
 

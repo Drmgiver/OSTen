@@ -605,3 +605,12 @@ RGB labels, hint, status, buttons, uniform pixels, locked Save, unlocked
 Save, reload and cold-boot native consumption checks remain required.
 The corrected recognition is replay-tested against the actual guest frame;
 a fresh guest run is still required for the new COLR acceptance.
+
+The subsequent run 53014536737 advanced through the exact dedicated
+editor preview at RGB (0,242,238). The actual guest screenshot shows the
+native locked Save denial, centered on the Color Editor window rather
+than the screen. The acceptance recognizer now uses the witnessed
+parent center for this alert only, retaining its full native perimeter,
+exact lock message and single OK button. Other centered alerts keep
+their original checks. Revert/readback, Owner save, and cold-boot
+consumption remain unverified until the fresh guest route completes.
