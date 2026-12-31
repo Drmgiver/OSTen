@@ -1386,11 +1386,21 @@ def require_rgb_patch(image, box, expected):
         raise RuntimeError(f"Expected uniform RGB {expected} in {box}, got {actual}")
 
 
+def system_color_editor_title(content):
+    # Actual native tab in run 52813080955 shows "Color E..." rather
+    # than the full caption. Require the entire stable resource key and
+    # exact full or visibly truncated editor suffix, not a generic prefix.
+    return normalized(content) in (
+        normalized(SYSTEM_COLOR_KEY + " Color Editor"),
+        normalized(SYSTEM_COLOR_KEY + " Color E..."))
+
+
 def color_editor(image, expected, saved=False):
     if normalized(recognize(image, box=(78, 0, 268, 25), layout="7")) != "file":
         raise RuntimeError("ResEdit is not the active native application")
-    locate_text(image, SYSTEM_COLOR_KEY + " Color Editor", min_top=0, exact=True,
-        box=(205, 122, 485, 146), layout="7")
+    title = recognize(image, box=(204, 125, 386, 142), layout="7")
+    if not system_color_editor_title(title):
+        raise RuntimeError(f"Expected exact System COLR editor title: {title!r}")
     hint = normalized(recognize(image, box=(208, 153, 666, 183), layout="7"))
     if hint != normalized("Move the sliders to change the selected RGB resource"):
         raise RuntimeError(f"Expected dedicated native RGB editor: {hint}")
@@ -1437,6 +1447,7 @@ def open_system_color_editor(expected, prefix):
     resedit_stage("locate about.color.paper with stable COLR ID 19c13462")
     double_click(*find_system_color_row(prefix))
     move_pointer(width - 64, height // 2)
+    resedit_stage("verify dedicated about.color.paper RGB editor and expected preview")
     return wait_for_recognized(prefix + "-editor", lambda image: color_editor(image, expected))
 
 
@@ -1668,6 +1679,14 @@ def open_folder_named(name, source_image):
 
 if sys.argv[1:] == ["--test-color-pixel-witness"]:
     import tempfile
+    # Actual truncated title observed on the native editor; keep exact
+    # key and suffix checks independent of the RGB/label/status witnesses.
+    assert system_color_editor_title("about.color.paper — Color E...")
+    assert system_color_editor_title("about.color.paper — Color Editor")
+    for rejected_title in ("about.color.ink — Color E...",
+            "about.color.paper", "COLR — Resources", "Color Editor",
+            "about.color.paper — Color Picker", ""):
+        assert not system_color_editor_title(rejected_title)
     with tempfile.TemporaryDirectory() as directory:
         sample = Path(directory) / "sample.png"
         canvas = Image.new("RGB", (1280, 800), SYSTEM_COLOR_PROBE)
@@ -1687,7 +1706,7 @@ if sys.argv[1:] == ["--test-color-pixel-witness"]:
             pass
         else:
             raise AssertionError("partial patch accepted as exact RGB")
-    print("Exact RGB witness rejects wrong and partial colors")
+    print("Exact System color title and RGB witnesses passed")
     raise SystemExit(0)
 
 

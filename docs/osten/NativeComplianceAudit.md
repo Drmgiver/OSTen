@@ -595,3 +595,13 @@ lookups, but dynamically generated keys, direct view/draw construction,
 fallback art, window controls and runtime behavior still need examination.
 A type count or green representative test cannot establish all-resource
 coverage; record further source gaps and actual owner-consumption tests.
+
+December 31: run 52813080955 passed the preceding text, lock and cold-boot
+tests. The new COLR test reached the correct native editor and original
+RGB preview, but stopped before any edit because its title tab displays
+`about.color.paper — Color E...`. The recognizer now requires the exact key
+and full or observed truncated title in the tab itself. All independent
+RGB labels, hint, status, buttons, uniform pixels, locked Save, unlocked
+Save, reload and cold-boot native consumption checks remain required.
+The corrected recognition is replay-tested against the actual guest frame;
+a fresh guest run is still required for the new COLR acceptance.
