@@ -821,6 +821,23 @@ def finder_unlocked_folder(image):
     return True
 
 
+def finder_access_menu(image):
+    # Three exact menu-owned rows, isolated from the Finder window and
+    # resource editor beneath it. The broader OCR crop misread the
+    # System Folder icon as part of the native menu in run 53054142805.
+    rows = (
+        ("Empty Trash...", (214, 25, 397, 44)),
+        ("Dock / Undock Pop-Up Folder", (214, 44, 397, 65)),
+        ("System Folder Access...", (214, 72, 397, 93)),
+    )
+    for expected, box in rows:
+        actual = normalized(recognize(image, box=box, layout="7"))
+        if actual != normalized(expected):
+            raise RuntimeError(f"Expected exact native Finder Special row {expected!r}: {actual}")
+    return locate_text(image, rows[-1][0], exact=True, min_top=72,
+        max_top=93, box=rows[-1][1], layout="7")
+
+
 def owner_unlock(require_finder_default=False, raise_inspector=True):
     resedit_stage('activate Finder for intentional Owner unlock')
     double_click(width - 56, 75)
@@ -832,13 +849,7 @@ def owner_unlock(require_finder_default=False, raise_inspector=True):
     special = wait_for_recognized('resedit-finder-special-menu-bar', finder_special)
     click(*special)
     resedit_stage('locate System Folder Access in the opened Special menu')
-    def access_menu(image):
-        content = normalized(recognize(image, box=(180, 25, 560, 205)))
-        if 'emptytrash' not in content or 'systemfolderaccess' not in content:
-            raise RuntimeError('Expected native Finder Special menu')
-        return locate_text(image, 'System Folder Access', exact=True,
-            min_top=25, max_top=205, box=(180, 25, 560, 205))
-    access = wait_for_recognized('resedit-finder-special-menu', access_menu)
+    access = wait_for_recognized('resedit-finder-special-menu', finder_access_menu)
     click(*access)
     resedit_stage('confirm Owner unlock in the native Finder dialog')
     unlock = wait_for_recognized('resedit-finder-unlock-dialog',
@@ -964,6 +975,33 @@ def verify_unlocked_system_about(save_change=True):
 def test_system_control_route():
     """Host checks compare exact native input calls, not a fake VM pass."""
     from unittest.mock import patch
+
+    # Witnessed OCR text of each isolated menu row. Verify that all are
+    # required and the click remains confined to the access command.
+    actual_rows = {
+        (214, 25, 397, 44): "Empty Trash...\n",
+        (214, 44, 397, 65): "Dock / Undock Pop-Up Folder\n",
+        (214, 72, 397, 93): "System Folder Access...\n",
+    }
+    def menu_ocr(image, box, layout):
+        assert layout == "7"
+        return actual_rows[box]
+    with patch(__name__ + ".recognize", side_effect=menu_ocr), patch(
+            __name__ + ".locate_text", return_value=(285, 84)) as locate:
+        assert finder_access_menu(Path("witness.ppm")) == (285, 84)
+        locate.assert_called_once_with(Path("witness.ppm"), "System Folder Access...",
+            exact=True, min_top=72, max_top=93, box=(214, 72, 397, 93), layout="7")
+        for missing in actual_rows:
+            original = actual_rows[missing]
+            actual_rows[missing] = "System Folder"
+            try:
+                finder_access_menu(Path("witness.ppm"))
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("wrong or obscured Special menu row accepted")
+            finally:
+                actual_rows[missing] = original
 
     def simulate(save_change, corrupt_control=False):
         calls = []

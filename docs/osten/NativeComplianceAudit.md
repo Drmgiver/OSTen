@@ -614,3 +614,13 @@ parent center for this alert only, retaining its full native perimeter,
 exact lock message and single OK button. Other centered alerts keep
 their original checks. Revert/readback, Owner save, and cold-boot
 consumption remain unverified until the fresh guest route completes.
+
+January 1: run 53054142805 confirmed the actual native locked COLR
+Save denial, dismissed it, then used Revert to reload the original RGB
+(242,242,238) from the installed manifest. The next stop was Finder Owner
+unlock selection: the Special menu was visibly open, but the wide OCR
+region included the underlying System Folder icon and missed the access
+command. The recognizer now requires all three exact isolated menu rows
+and locates the access command solely within its row. Replayed on all
+five actual Finder unlock menu frames from this run, including the failed
+color path. The complete unlocked Save, readback and reboot remain pending.
