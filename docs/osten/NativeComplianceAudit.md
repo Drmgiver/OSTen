@@ -624,3 +624,24 @@ command. The recognizer now requires all three exact isolated menu rows
 and locates the access command solely within its row. Replayed on all
 five actual Finder unlock menu frames from this run, including the failed
 color path. The complete unlocked Save, readback and reboot remain pending.
+
+Run 53106591145 rebuilt and booted successfully, but stopped in the
+Finder acceptance route before any edit: whole-screen OCR of the initial
+Open chooser contained the exact Resource Editor: Open title and Modified,
+Size and Kind, but omitted the Name heading. Initial launch now uses the
+same title-anchored, isolated Name and Modified heading checks already
+used for navigating the native chooser. Host tests require both headings
+and the exact title, not just partial whole-frame text. The run's
+diagnostic download was unavailable; the exact failure annotation was
+retrieved, but fresh guest evidence is required.
+
+To avoid a single recognition failure preventing all other acceptance
+routes, the preview workflow builds once and distributes that exact image
+to seven independent VM jobs, each with its own disk/overlay. Each verifies
+the source SHA, build flags, and raw image digest before exercising its
+unchanged native boot or edit route. The aggregate retains the previous
+required status and diagnostic artifact name, requires every matrix job
+to pass and checks every route's provenance, matching image digest, screenshots and
+serial evidence. Failed runs preserve per-route diagnostics and report
+native failure-stage annotations. This is a CI acceleration, not a
+relaxation of any user-facing compliance requirement.

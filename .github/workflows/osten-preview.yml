@@ -37,7 +37,7 @@ permissions:
   contents: read
 
 jobs:
-  build-and-boot:
+  build-image:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -118,7 +118,7 @@ jobs:
             exit 1
           fi
           test -s osten-preview.image
-          sha256sum osten-preview.image
+          sha256sum osten-preview.image | tee osten-preview.image.sha256
           printf 'OSTen=%s\nbuildtools=%s\nprofile=nightly-osten-raw\ntransfer-tests=1\nmemochip-test=1\n' \
             "$GITHUB_SHA" "$(git -C ../../buildtools rev-parse HEAD)" \
             > build-manifest.txt
@@ -139,11 +139,43 @@ jobs:
           path: |
             generated.x86_64/osten-preview.image
             generated.x86_64/build-manifest.txt
+            generated.x86_64/osten-preview.image.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
+
+  boot-smokes:
+    needs: build-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [boot, resedit, system-about]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download exact preview image
+        uses: actions/download-artifact@v5
+        with:
+          name: osten-preview-${{ github.sha }}
+          path: generated.x86_64
+
+      - name: Validate image origin and digest
+        run: |
+          grep -Fx "OSTen=$GITHUB_SHA" generated.x86_64/build-manifest.txt
+          grep -Fx 'transfer-tests=1' generated.x86_64/build-manifest.txt
+          grep -Fx 'memochip-test=1' generated.x86_64/build-manifest.txt
+          (cd generated.x86_64 && sha256sum -c osten-preview.image.sha256)
+
+      - name: Install VM test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils socat python3-pil tesseract-ocr
+
       - name: Boot preview image
+        if: matrix.route == 'boot'
         run: |
           OSTEN_TRANSFER_TESTS=1 OSTEN_VERIFY_WINDOW_CHROME=1 bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-boot
           /usr/bin/python3 - <<'PY'
@@ -169,9 +201,8 @@ jobs:
           grep -F "OSTEN_TRANSFER_TESTS_PASS 21" preview-boot/serial.log
           cp generated.x86_64/build-manifest.txt preview-boot/build-manifest.txt
 
-      # Keep Finder transfer in snapshot mode. Use a separate writable
-      # overlay for ResEdit so future edit/reboot checks reuse the same disk.
       - name: Launch Resource Editor in the preview VM
+        if: matrix.route == 'resedit'
         run: |
           if ! OSTEN_VERIFY_RESEDIT=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-resedit.qcow2" \
             bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-resedit; then
@@ -186,23 +217,81 @@ jobs:
           fi
 
       - name: Verify installed System About title and locked Save denial
-        id: locked-system
+        if: matrix.route == 'system-about'
         run: |
           OSTEN_VERIFY_SYSTEM_ABOUT=1 bash build/osten/tools/boot-smoke \
             generated.x86_64/osten-preview.image preview-system-about
 
-      # Same raw baseline, separate fresh writable overlays. The control
-      # follows the System route and Owner unlock but discards the typed
-      # replacement without Save, then checks unchanged INFO on cold boot.
+      - name: Record evidence provenance
+        if: always()
+        run: |
+          evidence="preview-${{ matrix.route }}"
+          if [ -s "$evidence/resedit-error.txt" ]; then
+            stage=$(cat "$evidence/resedit-stage.txt" 2>/dev/null || echo "unknown stage")
+            reason=$(cat "$evidence/resedit-error.txt")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=Native VM evidence::%s\n' "$detail"
+          fi
+          printf 'verification_commit=%s\nroute=%s\n' "$GITHUB_SHA" "${{ matrix.route }}" > preview-evidence-manifest-${{ matrix.route }}.txt
+          if [ -f generated.x86_64/build-manifest.txt ]; then
+            cat generated.x86_64/build-manifest.txt >> preview-evidence-manifest-${{ matrix.route }}.txt
+          fi
+          if [ -f generated.x86_64/osten-preview.image.sha256 ]; then
+            printf 'preview_sha256=%s\n' "$(cut -d ' ' -f1 generated.x86_64/osten-preview.image.sha256)" \
+              >> preview-evidence-manifest-${{ matrix.route }}.txt
+          fi
+
+      - name: Save independent VM evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: osten-preview-boot-part-${{ matrix.route }}-${{ github.sha }}
+          path: |
+            preview-${{ matrix.route }}/
+            preview-evidence-manifest-${{ matrix.route }}.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  edit-smokes:
+    needs: build-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [system-control, system-write, self-write, system-color]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download exact preview image
+        uses: actions/download-artifact@v5
+        with:
+          name: osten-preview-${{ github.sha }}
+          path: generated.x86_64
+
+      - name: Validate image origin and digest
+        run: |
+          grep -Fx "OSTen=$GITHUB_SHA" generated.x86_64/build-manifest.txt
+          grep -Fx 'transfer-tests=1' generated.x86_64/build-manifest.txt
+          grep -Fx 'memochip-test=1' generated.x86_64/build-manifest.txt
+          (cd generated.x86_64 && sha256sum -c osten-preview.image.sha256)
+
+      - name: Install VM test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils socat python3-pil tesseract-ocr
+
       - name: Compare System no-save control with a clean cold boot
-        id: system-control
+        if: matrix.route == 'system-control'
         run: |
           OSTEN_SYSTEM_CONTROL=1 OSTEN_VERIFY_SYSTEM_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-system-control.qcow2" \
             bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-system-control
 
       - name: Verify unlocked System About edit in a separate writable VM and cold boot
-        id: system-write
-        if: ${{ !cancelled() && steps.locked-system.outcome == 'success' }}
+        if: matrix.route == 'system-write'
         run: |
           if ! OSTEN_VERIFY_SYSTEM_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-system-write.qcow2" \
             bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-system-write; then
@@ -216,11 +305,8 @@ jobs:
             exit 1
           fi
 
-      # A System cold-boot failure does not establish a failure of the
-      # independent self-edit overlay. Run it even if either comparison arm
-      # failed, provided the prerequisite locked acceptance succeeded.
       - name: Verify ResEdit self-edit in a separate writable VM and cold boot
-        if: ${{ !cancelled() && steps.locked-system.outcome == 'success' }}
+        if: matrix.route == 'self-write'
         run: |
           if ! OSTEN_VERIFY_SELF_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-self-write.qcow2" \
             bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-self-write; then
@@ -234,10 +320,8 @@ jobs:
             exit 1
           fi
 
-      # Non-text coverage is a separate disposable overlay; prior text
-      # acceptance remains independently observable.
       - name: Verify System native COLR edit and About paper after cold boot
-        if: ${{ !cancelled() && steps.locked-system.outcome == 'success' }}
+        if: matrix.route == 'system-color'
         run: |
           python3 build/osten/tools/finder-input-smoke.py --test-color-pixel-witness
           if ! OSTEN_SYSTEM_COLOR=1 OSTEN_VERIFY_SYSTEM_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-system-color.qcow2" \
@@ -252,18 +336,85 @@ jobs:
             exit 1
           fi
 
-      - name: Save preview boot evidence
+      - name: Record evidence provenance
+        if: always()
+        run: |
+          evidence="preview-${{ matrix.route }}"
+          if [ -s "$evidence/resedit-error.txt" ]; then
+            stage=$(cat "$evidence/resedit-stage.txt" 2>/dev/null || echo "unknown stage")
+            reason=$(cat "$evidence/resedit-error.txt")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=Native VM evidence::%s\n' "$detail"
+          fi
+          printf 'verification_commit=%s\nroute=%s\n' "$GITHUB_SHA" "${{ matrix.route }}" > preview-evidence-manifest-${{ matrix.route }}.txt
+          if [ -f generated.x86_64/build-manifest.txt ]; then
+            cat generated.x86_64/build-manifest.txt >> preview-evidence-manifest-${{ matrix.route }}.txt
+          fi
+          if [ -f generated.x86_64/osten-preview.image.sha256 ]; then
+            printf 'preview_sha256=%s\n' "$(cut -d ' ' -f1 generated.x86_64/osten-preview.image.sha256)" \
+              >> preview-evidence-manifest-${{ matrix.route }}.txt
+          fi
+
+      - name: Save independent VM evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: osten-preview-boot-${{ github.sha }}
+          name: osten-preview-boot-part-${{ matrix.route }}-${{ github.sha }}
           path: |
-            preview-boot/
-            preview-resedit/
-            preview-system-about/
-            preview-system-control/
-            preview-system-write/
-            preview-self-write/
-            preview-system-color/
+            preview-${{ matrix.route }}/
+            preview-evidence-manifest-${{ matrix.route }}.txt
           if-no-files-found: warn
           retention-days: 7
+
+  # Preserve the original required status name and combined diagnostic
+  # artifact. An independent VM failure must still fail this aggregate.
+  build-and-boot:
+    needs: [build-image, boot-smokes, edit-smokes]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Gather independent VM evidence
+        if: needs.build-image.result == 'success'
+        uses: actions/download-artifact@v5
+        with:
+          pattern: osten-preview-boot-part-*-${{ github.sha }}
+          merge-multiple: true
+          path: evidence
+
+      - name: Save combined preview boot evidence
+        if: ${{ always() && needs.build-image.result == 'success' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: osten-preview-boot-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Require every acceptance job
+        if: always()
+        env:
+          BUILD: ${{ needs.build-image.result }}
+          PREREQUISITES: ${{ needs.boot-smokes.result }}
+          EDITS: ${{ needs.edit-smokes.result }}
+        run: |
+          [[ "$BUILD" == success && "$PREREQUISITES" == success && "$EDITS" == success ]]
+          expected=""
+          for route in boot resedit system-about system-control system-write self-write system-color; do
+            manifest="evidence/preview-evidence-manifest-$route.txt"
+            test -s "$manifest"
+            grep -Fx "verification_commit=$GITHUB_SHA" "$manifest"
+            grep -Fx "OSTen=$GITHUB_SHA" "$manifest"
+            grep -Fx "route=$route" "$manifest"
+            grep -Fx 'transfer-tests=1' "$manifest"
+            grep -Fx 'memochip-test=1' "$manifest"
+            sha=$(sed -n 's/^preview_sha256=//p' "$manifest")
+            [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+            if [[ -z "$expected" ]]; then expected="$sha"; fi
+            [[ "$sha" == "$expected" ]]
+            test -s "evidence/preview-$route/screenshot.ppm"
+            test -f "evidence/preview-$route/serial.log"
+          done

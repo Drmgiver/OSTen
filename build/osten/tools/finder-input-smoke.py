@@ -47,6 +47,13 @@ def test_resedit_recognition():
     assert not resedit_chooser("Applications Name Date Modified Resource Editor")
     assert not resedit_chooser("Resource Editor: Open")
     assert not resedit_browser(chooser + " " + browser)
+    # Exact failed run 53106591145: whole-screen OCR omitted Name while
+    # the real chooser title, Modified, Size and Kind were visible.
+    incomplete = ("File US Ti Fr M |» OSTen Applications a © = = NM o = "
+        "Resource Editor: Open = a= Modified | Size | Kind OSTen Ht B "
+        "Favorites Rc = = 7H anne Ze hod ified = p a ck Januar at AM")
+    assert not resedit_chooser(incomplete)
+    assert not resedit_browser(incomplete)
     assert not resedit_browser("Finder Open Cancel")
     truncated = ("JS =a i Of OSTen ResEdit — Resource T... © OSTen Ht "
         "Double-click a resource type to browse its contents Es — Ti")
@@ -228,6 +235,14 @@ def chooser_geometry(image, directory=None):
         if normalized(breadcrumb) != normalized(directory):
             raise RuntimeError(f'Expected chooser directory {directory!r}, got {breadcrumb.strip()!r}')
     return x, y, area(-10, 86, 152, 218)
+
+
+def verify_launch_chooser(image):
+    # The same scoped geometry used throughout navigation is required at
+    # initial launch. Whole-frame OCR can drop the Name heading depending
+    # on the date columns; never relax the actual foreground header checks.
+    chooser_geometry(image)
+    return image
 
 
 def locate_chooser_row(image, rows, target, required):
@@ -975,6 +990,40 @@ def verify_unlocked_system_about(save_change=True):
 def test_system_control_route():
     """Host checks compare exact native input calls, not a fake VM pass."""
     from unittest.mock import patch
+
+    # Initial launch uses title-anchored geometry, not the whole-frame
+    # predicate. Simulate missing/foreign headings; all must fail before
+    # the code is permitted to press Escape on the chooser.
+    panel = Path("launch-panel.ppm")
+    title = (110, 60)
+    headings = {(107, 132, 160, 147): "Name",
+                (350, 132, 430, 147): "Modified"}
+    def panel_ocr(image, layout, box):
+        assert image == panel and layout == "7"
+        return headings[box]
+    with patch.dict(globals(), {"width": 1280, "height": 800}), patch(
+            __name__ + ".locate_text", return_value=title) as locate, patch(
+            __name__ + ".recognize", side_effect=panel_ocr):
+        assert verify_launch_chooser(panel) == panel
+        locate.assert_called_once_with(panel, "Resource Editor: Open", exact=True)
+        for box in headings:
+            original = headings[box]
+            headings[box] = "Size"
+            try:
+                verify_launch_chooser(panel)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("Unverified native chooser accepted")
+            finally:
+                headings[box] = original
+        locate.side_effect = RuntimeError("no native title")
+        try:
+            verify_launch_chooser(panel)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Unverified title accepted")
 
     # Witnessed OCR text of each isolated menu row. Verify that all are
     # required and the click remains confined to the access command.
@@ -1959,7 +2008,8 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
             raise RuntimeError('Resource Editor did not become the selected list row')
         key('alt-o')
         resedit_stage('wait for the native Open chooser')
-        wait_for_screen('resedit-file-panel', resedit_chooser)
+        move_pointer(width - 64, height // 2)
+        wait_for_recognized('resedit-file-panel', verify_launch_chooser)
         resedit_stage('dismiss the native Open chooser with Escape')
         # The native BFilePanel handles Escape as Cancel. Its Cancel label
         # isn't always recognized by Tesseract and isn't needed here.
