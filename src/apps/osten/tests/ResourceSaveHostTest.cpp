@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "OSTenResourceSave.h"
+#include "OSTenLayoutDocument.h"
 
 #include <assert.h>
 #include <fstream>
@@ -46,8 +47,81 @@ AssertMode(const std::string& path, mode_t mode)
     assert((info.st_mode & 07777) == mode);
 }
 
+static void
+TestLayoutDocuments()
+{
+    const std::string key = "dialog.controls";
+    const std::map<std::string, std::string> original = {
+        {key, "name,ok"}, {"dialog.window_frame_key", "window"},
+        {"window", "1.5,-2,300,150"},
+        {"dialog.control.name.type", "text"},
+        {"dialog.control.name.frame_key", "name.geometry"},
+        {"name.geometry", "10,15,200,33"},
+        {"dialog.control.ok.type", "button"},
+        {"dialog.control.ok.frame", "225,100,280,130"},
+        {"dialog.control.ok.action", "dialog.accept"}
+    };
+    assert(OSTenValidateLayoutDocument(original, key));
+    const auto reject = [&](const std::string& field, const std::string& value) {
+        auto changed = original;
+        changed[field] = value;
+        assert(!OSTenValidateLayoutDocument(changed, key));
+    };
+    reject(key, "name,ok,missing");
+    reject(key, "name,name");
+    reject(key, "name,,ok");
+    reject(key, "name,ok,");
+    reject("name.geometry", "0,0,nan,12");
+    reject("name.geometry", "0,0,10,0");
+    reject("name.geometry", "0,0,10,12junk");
+    reject("dialog.control.name.frame_key", "missing");
+    reject("dialog.control.name.type", "");
+    reject("dialog.control.ok.action", "not an action");
+    reject("window", "0,0,inf,120");
+    auto changed = original;
+    changed[key] = "";
+    assert(OSTenValidateLayoutDocument(changed, key));
+    assert(!OSTenValidateLayoutDocument(changed, "dialog"));
+    changed = original;
+    changed.erase("name.geometry");
+    assert(!OSTenValidateLayoutDocument(changed, key));
+    // Existing user-defined widget types and negative origins are allowed.
+    changed = original;
+    changed["dialog.control.name.type"] = "my.custom_widget";
+    changed["name.geometry"] = "-10.125,-50,200,33";
+    assert(OSTenValidateLayoutDocument(changed, key));
+}
+
+static void
+TestInstalledLayouts()
+{
+    size_t count = 0;
+    for (const std::string app : {"Finder", "System", "ResourceEditor"}) {
+        std::ifstream input("data/osten/resources/" + app + "/Interface.ostr");
+        assert(input);
+        std::map<std::string, std::string> fields;
+        std::string line;
+        while (std::getline(input, line)) {
+            if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+            const size_t eq = line.find('=');
+            assert(eq != std::string::npos);
+            assert(fields.emplace(line.substr(0, eq), line.substr(eq + 1)).second);
+        }
+        for (const auto& field : fields) {
+            if (field.first.size() > 9 && field.first.substr(field.first.size() - 9)
+                    == ".controls") {
+                assert(OSTenValidateLayoutDocument(fields, field.first));
+                ++count;
+            }
+        }
+    }
+    assert(count == 12);
+}
+
 int main()
 {
+    TestLayoutDocuments();
+    TestInstalledLayouts();
     char directory[] = "/tmp/osten-resource-save-XXXXXX";
     assert(mkdtemp(directory) != NULL);
     const std::string root(directory);

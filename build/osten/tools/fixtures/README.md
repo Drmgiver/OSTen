@@ -29,3 +29,10 @@ with Pillow and Tesseract installed. Passing the replay is not a new VM pass.
   Source preview-self-write/resedit-self-title-saved-reopened-before-raise.ppm.
   The Owner window covers upper list rows; the full exposed title/ID rows
   and stock native desktop Trash artwork are used for independent witnesses.
+
+- native-finder-menu-editor.png: run 53187790732, Finder MENU evidence
+  artifact 18422995007, SHA-256
+  7345cf16c287e6f76a049aca4cd8edef91c4f49ab8d1dbd036a16d0f28105ec9.
+  Source preview-finder-menu/resedit-finder-menu-original-editor.ppm.
+  Replay via --test-native-finder-menu-frame, including rejection of wrong
+  row order and an extra command. Row swaps are synthetic replay only.

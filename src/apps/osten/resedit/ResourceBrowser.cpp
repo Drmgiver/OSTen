@@ -9,6 +9,7 @@
 #include "OSTenResourceIndex.h"
 #include "OSTenResourceSave.h"
 #include "OSTenDialogLayout.h"
+#include "OSTenLayoutDocument.h"
 
 #include <Alert.h>
 #include <Application.h>
@@ -1626,7 +1627,8 @@ public:
             (item.label + BrowserUI().String("browser.layout.title_suffix",
                 " — Dialog Layout Editor")).c_str(), B_TITLED_WINDOW, 0),
           fEntry(item), fCanvas(NULL), fStatus(NULL), fID(NULL),
-          fType(NULL), fCaption(NULL), fAction(NULL), fWindowGeometry(NULL)
+          fType(NULL), fCaption(NULL), fAction(NULL), fWindowGeometry(NULL),
+          fLoaded(false)
     {
         fWindowFrame = BRect(0, 0, -1, -1);
         BView* panel = new BView(Bounds(), "layout-editor",
@@ -1676,6 +1678,10 @@ public:
             BWindow::MessageReceived(message);
             return;
         }
+        if (!fLoaded && message->what != kLayoutRevert) {
+            BWindow::MessageReceived(message);
+            return;
+        }
         switch (message->what) {
             case kLayoutSelected: {
                 int32 selected = fCanvas->Selected();
@@ -1703,20 +1709,27 @@ private:
 
     void _Load()
     {
+        fLoaded = false;
+        fHandles.clear();
+        fValues.clear();
+        fWindowKey.clear();
+        fWindowFrame = BRect(0, 0, -1, -1);
+        fCanvas->Select(-1);
+        _Select(-1);
+        fCanvas->Invalidate();
         std::map<std::string, std::string> fields;
-        if (!ReadResourceDocument(fEntry, fDocument, fields)) {
-            fStatus->SetText(BrowserUI().String("browser.menu.read_failure",
-                "Cannot open resource document"));
+        if (!ReadResourceDocument(fEntry, fDocument, fields)
+            || !OSTenValidateLayoutDocument(fields, fEntry.key)) {
+            fStatus->SetText(BrowserUI().String("browser.layout.load_failed",
+                "Invalid layout. Repair its resource fields before reloading."));
             return;
         }
-        fHandles.clear();
         fValues = fields;
-        if (!EndsWith(fEntry.key, ".controls")) return;
         const std::string prefix = fEntry.key.substr(0,
             fEntry.key.size() - strlen(".controls"));
         fWindowKey.clear();
         const std::string alias = prefix + ".window_frame_key";
-        if (fields.find(alias) != fields.end())
+        if (fields.find(alias) != fields.end() && !fields[alias].empty())
             fWindowKey = fields[alias];
         else if (fields.find(prefix + ".frame") != fields.end())
             fWindowKey = prefix + ".frame";
@@ -1749,7 +1762,7 @@ private:
             const std::string base = prefix + ".control." + id + ".";
             const std::string aliasKey = base + "frame_key";
             const std::string frameKey = fields.find(aliasKey) == fields.end()
-                ? base + "frame" : fields[aliasKey];
+                || fields[aliasKey].empty() ? base + "frame" : fields[aliasKey];
             std::map<std::string, std::string>::const_iterator frame
                 = fields.find(frameKey);
             if (frame == fields.end()) continue;
@@ -1763,15 +1776,16 @@ private:
             handle.frame = BRect(l, t, r, b);
             const std::string captionKey = base + "caption_key";
             const std::string key = fields.find(captionKey) == fields.end()
-                ? base + "caption" : fields[captionKey];
+                ? "" : fields[captionKey];
             handle.captionKey = key.empty() ? base + "caption" : key;
             std::map<std::string, std::string>::const_iterator caption
-                = fields.find(handle.captionKey);
-            handle.caption = caption != fields.end() ? caption->second : id;
+                = fields.find(key);
+            handle.caption = caption != fields.end() ? caption->second : "";
             handle.type = fields[base + "type"];
             handle.action = fields[base + "action"];
             fHandles.push_back(handle);
         }
+        fLoaded = true;
         fCanvas->Select(-1);
         _Select(-1);
         fCanvas->Invalidate();
@@ -1792,7 +1806,7 @@ private:
     {
         if (!fWindowKey.empty() && fWindowFrame.IsValid()) {
             char coords[144];
-            snprintf(coords, sizeof(coords), "%.0f,%.0f,%.0f,%.0f",
+            snprintf(coords, sizeof(coords), "%.9g,%.9g,%.9g,%.9g",
                 fWindowFrame.left, fWindowFrame.top,
                 fWindowFrame.right, fWindowFrame.bottom);
             fWindowGeometry->SetText(coords);
@@ -1814,6 +1828,7 @@ private:
 
     void _Apply()
     {
+        BRect proposedWindow = fWindowFrame;
         if (!fWindowKey.empty() && fWindowGeometry->Text()[0] != 0) {
             float l, t, r, b;
             char extra = 0;
@@ -1821,11 +1836,19 @@ private:
                     &l, &t, &r, &b, &extra) == 4
                 && isfinite(l) && isfinite(t) && isfinite(r) && isfinite(b)
                 && r > l && b > t)
-                fWindowFrame = BRect(l, t, r, b);
+                proposedWindow = BRect(l, t, r, b);
+            else {
+                fStatus->SetText(BrowserUI().String("browser.layout.invalid_frame",
+                    "Enter four finite coordinates with positive width and height."));
+                return;
+            }
         }
         int32 index = fCanvas->Selected();
         if (index < 0 || (size_t)index >= fHandles.size()) {
+            fWindowFrame = proposedWindow;
             fCanvas->Invalidate();
+            fStatus->SetText(BrowserUI().String("browser.layout.applied",
+                "Properties applied. Save to write the manifest"));
             return;
         }
         // IDs are stable resource identities: change the caption, not the ID.
@@ -1837,6 +1860,7 @@ private:
                 "Type and action must be resource identifiers"));
             return;
         }
+        fWindowFrame = proposedWindow;
         item.type = type;
         item.action = action;
         item.caption = fCaption->Text();
@@ -1916,35 +1940,59 @@ private:
 
     void _Save()
     {
-        if (!OwnerMayWrite(fEntry.path)) return;
+        if (!fLoaded || !OwnerMayWrite(fEntry.path)) return;
         std::map<std::string, std::string> edits;
+        const auto stage = [&](const std::string& key, const std::string& value) {
+            const auto old = fValues.find(key);
+            if (old != fValues.end() ? old->second != value : !value.empty())
+                edits[key] = value;
+        };
+        const auto stageFrame = [&](const std::string& key, const BRect& frame) {
+            const auto old = fValues.find(key);
+            float l, t, r, b;
+            if (old != fValues.end() && OSTenParseLayoutFrame(old->second, l, t, r, b)
+                && BRect(l, t, r, b) == frame)
+                return;
+            char coords[160];
+            snprintf(coords, sizeof(coords), "%.9g,%.9g,%.9g,%.9g",
+                frame.left, frame.top, frame.right, frame.bottom);
+            stage(key, coords);
+        };
         for (size_t i = 0; i < fHandles.size(); ++i) {
             const LayoutHandle& handle = fHandles[i];
-            char coords[160];
-            snprintf(coords, sizeof(coords), "%.0f,%.0f,%.0f,%.0f",
-                handle.frame.left, handle.frame.top,
-                handle.frame.right, handle.frame.bottom);
-            edits[handle.frameKey] = coords;
+            stageFrame(handle.frameKey, handle.frame);
             const std::string base = fEntry.key.substr(0,
                 fEntry.key.size() - strlen(".controls"))
                 + ".control." + handle.id + ".";
-            edits[base + "type"] = handle.type;
-            edits[base + "caption_key"] = handle.captionKey;
-            edits[handle.captionKey] = handle.caption;
-            edits[base + "action"] = handle.action;
+            stage(base + "type", handle.type);
+            const auto alias = fValues.find(base + "caption_key");
+            if ((alias != fValues.end() && !alias->second.empty())
+                || !handle.caption.empty()) {
+                stage(base + "caption_key", handle.captionKey);
+                stage(handle.captionKey, handle.caption);
+            }
+            stage(base + "action", handle.action);
         }
         std::string order;
         for (size_t i = 0; i < fHandles.size(); ++i) {
             if (i != 0) order += ",";
             order += fHandles[i].id;
         }
-        edits[fEntry.key] = order;
-        if (!fWindowKey.empty() && fWindowFrame.IsValid()) {
-            char window[144];
-            snprintf(window, sizeof(window), "%.0f,%.0f,%.0f,%.0f",
-                fWindowFrame.left, fWindowFrame.top,
-                fWindowFrame.right, fWindowFrame.bottom);
-            edits[fWindowKey] = window;
+        stage(fEntry.key, order);
+        if (!fWindowKey.empty() && fWindowFrame.IsValid())
+            stageFrame(fWindowKey, fWindowFrame);
+        if (edits.empty()) {
+            fStatus->SetText(BrowserUI().String("browser.layout.unchanged",
+                "No layout changes to save."));
+            return;
+        }
+        auto proposed = fValues;
+        for (const auto& edit : edits)
+            proposed[edit.first] = edit.second;
+        if (!OSTenValidateLayoutDocument(proposed, fEntry.key)) {
+            fStatus->SetText(BrowserUI().String("browser.layout.load_failed",
+                "Invalid layout. Repair its resource fields before reloading."));
+            return;
         }
         const OSTenResourceSaveResult result = OSTenSaveResourceValues(
             fEntry.path, fEntry.application, edits, true, rename, &fDocument);
@@ -1981,6 +2029,7 @@ private:
     BTextControl* fCaption;
     BTextControl* fAction;
     BTextControl* fWindowGeometry;
+    bool fLoaded;
 };
 
 class ResourceListWindow : public BWindow {

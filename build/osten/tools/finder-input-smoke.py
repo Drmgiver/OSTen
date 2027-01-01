@@ -1852,31 +1852,45 @@ def native_finder_view_menu(image, changed):
         box=rows[0 if changed else 1][1], layout="7")
 
 
+def require_menu_label(image, expected, box):
+    # Tight crops avoid decorations and button borders. Both resamplings
+    # must still match the entire normalized text, not a partial token.
+    witnesses = []
+    for method in (Image.Resampling.BICUBIC, Image.Resampling.NEAREST):
+        witness = normalized(recognize(image, box=box, layout="7", resample=method))
+        witnesses.append(witness)
+        if witness == normalized(expected):
+            return
+    raise RuntimeError(f"Expected menu label {expected!r}: {witnesses}")
+
+
+MENU_DOWN_BOX = (695, 302, 731, 318)
+MENU_REVERT_BOX = (580, 562, 624, 580)
+MENU_SAVE_BOX = (695, 562, 732, 580)
+
+
 def finder_menu_editor(image, changed, saved=False):
     if normalized(recognize(image, box=(78, 0, 268, 25), layout="7")) != "file":
         raise RuntimeError("ResEdit is not active")
-    # Dedicated native menu editor controls are composed from its own
-    # ResourceEditor manifest. Verify both title and each real command ID.
-    title = recognize(image, box=(185, 91, 475, 110), layout="7")
-    if normalized(title) != normalized("menu.view Menu Editor"):
-        raise RuntimeError(f"Wrong Menu Editor: {title}")
+    # Actual guest frame from run 53187790732. The title's right edge
+    # precedes other windows/chrome, and the list uses a 21px row pitch.
+    require_menu_label(image, "menu.view Menu Editor", (205, 91, 365, 107))
     tokens = FINDER_MENU_CHANGED if changed else FINDER_MENU_STOCK
-    locations = [locate_text(image, token, exact=True, min_top=0,
-        box=(195, 151, 525, 540), layout="6") for token in tokens]
-    if any(locations[i][1] >= locations[i+1][1] for i in range(len(locations)-1)):
-        raise RuntimeError("Menu editor command order is incorrect")
-    # The separator must remain in between the two groups.
-    sep = recognize(image, box=(195, locations[1][1]+8, 525, locations[2][1]-7), layout="7")
-    if "separator" not in normalized(sep):
-        raise RuntimeError("Menu separator disappeared or changed")
-    status = normalized(recognize(image, box=(193, 594, 760, 619), layout="7"))
+    rows = tokens[:2] + ("separator",) + tokens[2:]
+    for i, token in enumerate(rows):
+        require_menu_label(image, token, (195, 150 + 21*i, 535, 171 + 21*i))
+    # There are exactly six visual rows (including the separator); the
+    # remaining list area must not contain additional command text.
+    with Image.open(image) as source:
+        blank = source.convert("RGB").crop((195, 279, 535, 537))
+        if blank.getextrema() != ((255,255), (255,255), (255,255)):
+            raise RuntimeError("Unexpected extra menu editor rows")
     expected = "Saved. Restart the application to reload" if saved else "Command IDs retain their actions"
-    if status != normalized(expected):
-        raise RuntimeError(f"Wrong Menu Editor status: {status}")
-    down = locate_text(image, "Down", exact=True, min_top=0, box=(662, 292, 766, 327), layout="7")
-    revert = locate_text(image, "Revert", exact=True, min_top=0, box=(553, 551, 652, 592), layout="7")
-    save = locate_text(image, "Save", exact=True, min_top=0, box=(662, 551, 766, 592), layout="7")
-    return locations[0], down, revert, save
+    require_menu_label(image, expected, (193, 594, 760, 619))
+    require_menu_label(image, "Down", MENU_DOWN_BOX)
+    require_menu_label(image, "Revert", MENU_REVERT_BOX)
+    require_menu_label(image, "Save", MENU_SAVE_BOX)
+    return (227,160), (713,310), (602,570), (713,570)
 
 
 def open_finder_menu_editor(changed, prefix):
@@ -1910,8 +1924,8 @@ def verify_finder_menu_write():
     owner_unlock(raise_inspector=False)
     frame = output / "resedit-finder-unlocked-folder.ppm"
     # Only raise the editor when its own exposed controls establish it.
-    locate_text(frame, "Down", exact=True, min_top=0, box=(662, 292, 766, 327), layout="7")
-    locate_text(frame, "Save", exact=True, min_top=0, box=(662, 551, 766, 592), layout="7")
+    require_menu_label(frame, "Down", MENU_DOWN_BOX)
+    require_menu_label(frame, "Save", MENU_SAVE_BOX)
     click(740, 520)
     move_pointer(width-64, height//2)
     first, down, _, _ = wait_for_recognized(prefix+"-unlocked", lambda image: finder_menu_editor(image, False))
@@ -1953,7 +1967,38 @@ def test_native_finder_menu_frame():
             pass
         else:
             raise AssertionError("Changed order accepted as stock")
-    print("Native Finder View menu order replay: PASS")
+    editor = fixture.with_name("native-finder-menu-editor.png")
+    finder_menu_editor(editor, False)
+    try:
+        finder_menu_editor(editor, True)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Stock editor accepted as reordered")
+    with tempfile.TemporaryDirectory() as temporary, Image.open(editor) as original:
+        edited = original.copy()
+        edited.paste(original.crop((195,171,535,192)), (195,150))
+        edited.paste(original.crop((195,150,535,171)), (195,171))
+        probe = Path(temporary) / "editor-reordered.png"
+        edited.save(probe)
+        finder_menu_editor(probe, True)
+        try:
+            finder_menu_editor(probe, False)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Reordered editor accepted as stock")
+        # Preserve the six exact row witnesses and deliberately inject
+        # a seventh row. Recognition must reject an extra command.
+        edited.paste(original.crop((195,255,535,276)), (195,290))
+        edited.save(probe)
+        try:
+            finder_menu_editor(probe, True)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Extra command row accepted")
+    print("Native Finder View menu and editor order replay: PASS")
 
 
 if sys.argv[1:] == ["--test-native-finder-menu-frame"]:

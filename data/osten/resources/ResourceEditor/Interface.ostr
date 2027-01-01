@@ -735,3 +735,6 @@ file_panel.artwork.cancel=
 file_panel.artwork.title=
 file_panel.artwork.width=0
 file_panel.artwork.height=0
+browser.layout.load_failed=Invalid layout. Repair its resource fields before reloading.
+browser.layout.invalid_frame=Enter four finite coordinates with positive width and height.
+browser.layout.unchanged=No layout changes to save.
