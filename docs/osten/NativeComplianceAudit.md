@@ -708,3 +708,45 @@ font checks. Missing or mistyped bindings fail before the expensive build.
 The total is now 1184 indexed resources (221 Finder, 311 System, 652
 ResourceEditor). This source-level conformance check does not prove each
 individual resource's guest write, reload, or native visual effect.
+
+### January 1: composed control defaults and ResourceEditor RGB self-edit gate
+
+Run 53145022636 rebuilt the typed catalogs and passed five isolated routes
+(Finder text round trip, boot, System locked INFO, System no-save control,
+and System INFO write/cold boot). All seven provenance records name the
+same image digest. The combined archive 18405860850 was SHA-verified.
+The self-title route stopped on the highlighted row after the locked
+attempt: the exact key and ID are visible but sparse OCR omitted the
+selected row. The System color route stopped at the *initial stock About*
+body OCR, before any edit, not a persistence regression. Its screenshot
+shows the unmodified title, body and all three original paper patches.
+The preceding run's actual System RGB Save/Revert remains verified.
+
+The selected-row locator now recognizes the full stock highlight span,
+then requires independent exact key and ID line witnesses; highlight alone
+is insufficient. The native About body check uses narrower single-line
+regions and two interpolation methods, retaining exact text and separate
+uniform RGB checks. Three actual lossless screenshot fixtures exercise
+the failed frames and untouched ResourceEditor startup, with wrong ID
+and wrong RGB negative checks before the build.
+
+Added an eighth independent acceptance route, ResourceEditor COLR
+`browser.types.background` (3c959cc1). It witnesses the unchanged startup
+title and blank list with the original background in three independent
+patches, locates its exact stable indexed key, exercises locked denial,
+Revert, Owner unlock, Save to (0,239,237) and Revert/readback through
+the actual native Color Editor. After clean shutdown and a cold boot
+on the same disposable overlay it must observe the changed native
+startup background and reopen the exact stable COLR entry. It is staged,
+not yet verified in a guest.
+
+The shared dialog composer previously used unindexed fallback defaults
+for 35 existing button default states and four list backgrounds.
+These 39 controls now carry explicit NUMB or COLR resources preserving
+the exact existing false/white defaults. Added the Color Editor preview
+border as COLR (c69922cc), preserving the original (40,40,40).
+The typed-consumer gate checks every displayed composed control's
+implicit numeric and RGB properties as well as existing frame aliases.
+All existing index entries, IDs, labels and manifest values remain
+unchanged. The new total is 1224 (222 Finder, 313 System, 689 ResEdit).
+No change to the Owner permission model or mandatory backup behavior.

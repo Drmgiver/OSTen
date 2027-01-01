@@ -22,6 +22,10 @@ command -v socat >/dev/null
 
 # Keep standard preview runs disposable. ResEdit round trips may opt in
 # to a second file that survives this QEMU process and can be booted again.
+if [ "${OSTEN_SELF_COLOR:-0}" = 1 ] && [ "${OSTEN_VERIFY_SELF_WRITE:-0}" != 1 ]; then
+    echo 'ResourceEditor color acceptance requires its own self-write overlay' >&2
+    exit 2
+fi
 if [ "${OSTEN_SYSTEM_COLOR:-0}" = 1 ]; then
     if [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" != 1 ] || [ "${OSTEN_SYSTEM_CONTROL:-0}" = 1 ]; then
         echo 'System color acceptance requires its own System write overlay' >&2
@@ -151,9 +155,15 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" =
     fi
     if [ "${OSTEN_RESEDIT_RESTARTED:-0}" = 1 ]; then
         if [ "${OSTEN_VERIFY_SELF_WRITE:-0}" = 1 ]; then
-            python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-self-restarted
-            test -s "$output/resedit-self-title-native-after-boot.ppm"
-            test -s "$output/resedit-self-title-after-boot-editor.ppm"
+            if [ "${OSTEN_SELF_COLOR:-0}" = 1 ]; then
+                python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-self-color-restarted
+                test -s "$output/resedit-self-color-native-after-boot.ppm"
+                test -s "$output/resedit-self-color-after-boot-editor.ppm"
+            else
+                python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-self-restarted
+                test -s "$output/resedit-self-title-native-after-boot.ppm"
+                test -s "$output/resedit-self-title-after-boot-editor.ppm"
+            fi
         elif [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
             if [ "${OSTEN_SYSTEM_COLOR:-0}" = 1 ]; then
                 python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-color-restarted
@@ -174,11 +184,20 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" =
         fi
     else
         if [ "${OSTEN_VERIFY_SELF_WRITE:-0}" = 1 ]; then
-            python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-self-write
-            test -s "$output/resedit-self-title-locked.ppm"
-            test -s "$output/resedit-self-title-unchanged-editor.ppm"
-            test -s "$output/resedit-self-title-saved.ppm"
-            test -s "$output/resedit-self-title-saved-reopened-editor.ppm"
+            if [ "${OSTEN_SELF_COLOR:-0}" = 1 ]; then
+                python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-self-color-write
+                test -s "$output/resedit-self-color-native-before-write.ppm"
+                test -s "$output/resedit-self-color-denied.ppm"
+                test -s "$output/resedit-self-color-unchanged.ppm"
+                test -s "$output/resedit-self-color-saved.ppm"
+                test -s "$output/resedit-self-color-readback.ppm"
+            else
+                python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-self-write
+                test -s "$output/resedit-self-title-locked.ppm"
+                test -s "$output/resedit-self-title-unchanged-editor.ppm"
+                test -s "$output/resedit-self-title-saved.ppm"
+                test -s "$output/resedit-self-title-saved-reopened-editor.ppm"
+            fi
         elif [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
             if [ "${OSTEN_SYSTEM_COLOR:-0}" = 1 ]; then
                 python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-color-write

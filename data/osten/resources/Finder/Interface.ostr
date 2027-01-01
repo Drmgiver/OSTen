@@ -160,6 +160,7 @@ dialog.rename.control.name.frame=20,27,365,57
 dialog.rename.control.name.caption_key=dialog.rename.label
 dialog.rename.control.name.divider=56
 dialog.rename.control.cancel.type=button
+dialog.rename.control.cancel.default=0
 dialog.rename.control.cancel.frame=185,100,268,129
 dialog.rename.control.cancel.caption_key=dialog.rename.cancel
 dialog.rename.control.cancel.action=rename.cancel

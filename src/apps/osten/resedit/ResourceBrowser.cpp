@@ -1247,7 +1247,8 @@ public:
     {
         SetHighColor(fColor);
         FillRect(Bounds());
-        SetHighColor(40, 40, 40);
+        SetHighColor(BrowserUI().Color("browser.color.sample_border",
+            rgb_color{40, 40, 40, 255}));
         StrokeRect(Bounds());
     }
 private:

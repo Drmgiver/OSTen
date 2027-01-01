@@ -182,8 +182,25 @@ def check_typed_resource_consumers() -> None:
         for key, value in values.items():
             if key.endswith(".frame_key") and ".control." in key:
                 uses[app].add(("Rect", value))
-            if ".control." in key and key.endswith(".divider"):
+            if ".control." in key and key.rsplit(".", 1)[-1] in (
+                    "divider", "default", "checked", "minimum", "maximum",
+                    "value", "hash_marks", "hash_count"):
                 uses[app].add(("Number", key))
+            if ".control." in key and key.endswith(".background"):
+                uses[app].add(("Color", key))
+            if ".control." in key and key.endswith(".type"):
+                base = key[:-4]
+                # Resource composer defaults must be editable too, even
+                # when the original value matches its native fallback.
+                required = {
+                    "text": ("divider",), "button": ("default",),
+                    "text_area": ("background",), "checkbox": ("checked",),
+                    "slider": ("minimum", "maximum", "hash_marks", "hash_count"),
+                    "list": ("background",),
+                }
+                for field in required.get(value, ()):
+                    uses[app].add(("Color" if field == "background" else "Number",
+                        base + field))
             if ".control." in key and key.endswith(".frame"):
                 uses[app].add(("Rect", key))
     check('snprintf(key, sizeof(key), "browser.palette.%02d", slot)' in
