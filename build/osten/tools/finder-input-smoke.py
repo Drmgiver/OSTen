@@ -1273,7 +1273,7 @@ def self_list_header(image, kind="TEXT"):
         raise RuntimeError(f'Expected native ResourceEditor {kind} entries list')
 
 
-def self_visible_row(image, name, identifier, top=146, bottom=570, kind="TEXT"):
+def self_visible_row(image, name, identifier, top=146, bottom=570, kind="TEXT", detail_prefix=None):
     # Locate the key by text, never by its ordinal index or mouse coordinate.
     # Validate its entire line and the separately drawn ID on the same row.
     try:
@@ -1309,7 +1309,7 @@ def self_visible_row(image, name, identifier, top=146, bottom=570, kind="TEXT"):
         raise RuntimeError(f'Wrong complete ResourceEditor {kind} key: {key_text}')
     detail = normalized(recognize(image, box=(206, y + 10, 555, y + 31),
         layout='7', resample=Image.Resampling.BICUBIC))
-    if detail != kind.lower() + 'resourceid' + identifier:
+    if detail != (detail_prefix or kind.lower() + 'resourceid') + identifier:
         raise RuntimeError(f'Wrong ResourceEditor {kind} ID for {name}: {detail}')
     return x, y
 
@@ -1395,7 +1395,7 @@ def covered_self_text_list(image):
             ('browser.entries.title_suffix', 'f7b1781c'), ('browser.entries.hint', '7ae7218b'),
             ('browser.entries.generic_icon', 'a07ab1d1')):
         try:
-            self_visible_row(image, name, identifier, top=423, bottom=551)
+            self_visible_row(image, name, identifier, top=414, bottom=575)
             return 620, 124
         except RuntimeError:
             pass
@@ -1532,24 +1532,24 @@ def color_editor(image, expected, saved=False, key=SYSTEM_COLOR_KEY):
     return revert, save
 
 
-def find_system_color_row(prefix, key=SYSTEM_COLOR_KEY, identifier=SYSTEM_COLOR_ID):
+def find_system_color_row(prefix, key=SYSTEM_COLOR_KEY, identifier=SYSTEM_COLOR_ID, kind="COLR", detail_prefix=None):
     # Bound scrolling to the COLR viewport and require the exact key and
     # stable ID in the same row, not a similarly named palette entry.
     for step in range(24):
         name = prefix + f"-scroll-{step:02d}"
         screenshot(name)
         image = output / f"{name}.ppm"
-        self_list_header(image, "COLR")
+        self_list_header(image, kind)
         try:
-            return self_visible_row(image, key, identifier, kind="COLR")
+            return self_visible_row(image, key, identifier, kind=kind, detail_prefix=detail_prefix)
         except RuntimeError as error:
             failure = error
         before = chooser_viewport(image, (206, 146, 555, 586))
         wheel_down_at(440, 320)
         screenshot(name + "-after")
         if chooser_viewport(output / f"{name}-after.ppm", (206, 146, 555, 586)) == before:
-            raise RuntimeError(f"COLR list stopped before exact key/ID: {failure}")
-    raise RuntimeError(f"COLR row not found: {failure}")
+            raise RuntimeError(f"{kind} list stopped before exact key/ID: {failure}")
+    raise RuntimeError(f"{kind} row not found: {failure}")
 
 
 def open_system_color_editor(expected, prefix):
@@ -1566,13 +1566,13 @@ def open_system_color_editor(expected, prefix):
     return wait_for_recognized(prefix + "-editor", lambda image: color_editor(image, expected))
 
 
-def color_lock_alert(image):
+def color_lock_alert(image, center=445):
     witness = "Unlock System Folder Access from Finder's Special menu first."
     matches = []
     # ColorEditorWindow creates this BAlert from its own looper. The
     # native editor frame spans x=184..706; the observed dialog is thus
     # centered on the parent (x=445), not the framebuffer midpoint.
-    for left, top, right, bottom in native_alert_frames(image, center=445):
+    for left, top, right, bottom in native_alert_frames(image, center=center):
         body = normalized(recognize(image, box=(left + 62, top + 13,
             right - 18, bottom - 52), layout="6"))
         buttons = (left + 62, bottom - 39, right - 14, bottom - 20)
@@ -1672,6 +1672,163 @@ def self_startup_color(image, expected):
 def verify_self_color_write():
     verify_color_write(open_self_color_editor, SELF_COLOR_DEFAULT,
         SELF_COLOR_PROBE, SELF_COLOR_KEY, "resedit-self-color")
+
+
+
+# Native Finder ICON entry: 48 x 48 RGBA asset, not a TEXT fallback.
+FINDER_ICON_KEY = "trash-empty"
+FINDER_ICON_ID = "6fc88f69"
+ICON_RED = (220, 42, 47)
+ICON_CELLS = tuple((x, y) for y in range(19, 24) for x in range(22, 27))
+# Independently observed stock artwork pixels in run 53158794637. Interior
+# patch stays inside the painted block even with Finder's 51x49 scaling.
+ICON_DESKTOP_PATCH = (1222, 725, 1225, 728)
+ICON_DESKTOP_STOCK = ((184,182,186),(175,174,178),(175,174,178),
+    (191,189,193),(173,172,179),(173,172,179),
+    (203,201,204),(172,171,179),(172,171,179))
+ICON_UNCHANGED = (
+    ((1216,714,1219,717), ((227,226,227),(226,226,226),(226,226,226),
+        (184,182,184),(183,181,183),(182,180,182),
+        (188,186,188),(188,187,188),(185,184,186))),
+    ((1222,734,1225,737), ((197,197,200),(170,169,176),(170,169,176),
+        (200,199,203),(172,171,177),(172,171,177),
+        (203,201,204),(171,171,177),(171,171,177))),
+)
+
+
+def exact_pixel_block(image, box, expected):
+    with Image.open(image) as source:
+        actual = tuple(source.convert("RGB").crop(box).getdata())
+    if actual != tuple(expected):
+        raise RuntimeError(f"Unexpected artwork pixels at {box}: {actual[:9]}")
+
+
+def native_finder_icon(image, changed):
+    # Assert the real desktop label and unchanged surrounding artwork;
+    # neither the pixel editor nor a red pixel anywhere else qualifies.
+    locate_text(image, "Trash", exact=True, min_top=750,
+        box=(1175, 753, 1265, 785), layout="7")
+    for box, stock in ICON_UNCHANGED:
+        exact_pixel_block(image, box, stock)
+    exact_pixel_block(image, ICON_DESKTOP_PATCH,
+        (ICON_RED,) * 9 if changed else ICON_DESKTOP_STOCK)
+    return True
+
+
+def icon_source():
+    source = Path(__file__).resolve().parents[3] / "data/osten/resources/Finder/trash-empty.rgba"
+    raw = source.read_bytes()
+    if len(raw) != 48 * 48 * 4:
+        raise RuntimeError("Unexpected stock icon dimensions")
+    return Image.frombytes("RGBA", (48, 48), raw)
+
+
+def icon_pixel_witness(image, changed):
+    stock = icon_source()
+    # Canvas begins at window (135,75) + composed frame (10,10);
+    # 8px cells at paint origin (16,16), actual preview 2px per pixel.
+    # Verify every edited pixel in both renderings, plus untouched opaque
+    # source cells outside the block. Grid borders are excluded.
+    for x, y in ICON_CELLS + ((24, 16), (24, 29), (20, 28)):
+        r, g, b, a = stock.getpixel((x, y))
+        if a != 255:
+            raise RuntimeError("Expected opaque source pixel")
+        rgb = ICON_RED if changed and (x,y) in ICON_CELLS else (r,g,b)
+        left, top = 161 + x*8, 101 + y*8
+        require_rgb_patch(image, (left+2, top+2, left+6, top+6), rgb)
+        left, top = 690 + x*2, 322 + y*2
+        require_rgb_patch(image, (left, top, left+2, top+2), rgb)
+
+
+def finder_icon_editor(image, changed, status):
+    if normalized(recognize(image, box=(78,0,268,25), layout="7")) != "file":
+        raise RuntimeError("ResEdit is not active")
+    title = recognize(image, box=(162,53,337,75), layout="7")
+    if normalized(title) != normalized("trash-empty Pixel Editor"):
+        raise RuntimeError(f"Wrong native pixel editor title: {title!r}")
+    for label, box in (("Palette (click a color)", (687,87,896,116)),
+            ("Actual pixels", (687,294,835,313))):
+        locate_text(image, label, exact=True, min_top=0, box=box, layout="7")
+    icon_pixel_witness(image, changed)
+    require_rgb_patch(image, (798,131,811,144), ICON_RED)
+    actual = normalized(recognize(image, box=(155,632,880,659), layout="7"))
+    if actual != normalized(status):
+        raise RuntimeError(f"Expected Pixel Editor status {status!r}: {actual}")
+    revert = locate_text(image, "Revert", exact=True, min_top=0,
+        box=(648,665,750,700), layout="7")
+    save = locate_text(image, "Save", exact=True, min_top=0,
+        box=(762,665,879,700), layout="7")
+    return revert, save
+
+
+def open_finder_icon_editor(changed, prefix):
+    types = wait_for_finder_catalog()
+    double_click(*find_finder_text_type(types, "Finder", "ICON"))
+    move_pointer(width-64, height//2)
+    wait_for_recognized(prefix+"-entries", lambda image: self_list_header(image, "ICON"))
+    double_click(*find_system_color_row(prefix, FINDER_ICON_KEY, FINDER_ICON_ID,
+        kind="ICON", detail_prefix="48x48rgbaartworkid"))
+    move_pointer(width-64, height//2)
+    return wait_for_recognized(prefix+"-editor", lambda image:
+        finder_icon_editor(image, changed, "trash-empty | 48 x 48 RGBA | paint with mouse"))
+
+
+def paint_finder_icon():
+    # Palette swatch 3 is witnessed in the dedicated editor before input.
+    click(803,137)
+    for x,y in ICON_CELLS:
+        click(161+x*8+4, 101+y*8+4)
+    move_pointer(width-64,height//2)
+
+
+def verify_finder_icon_write():
+    prefix = "resedit-finder-icon"
+    resedit_stage("open exact Finder ICON and stock artwork editor")
+    open_finder_icon_editor(False, prefix+"-original")
+    resedit_stage("paint and attempt native ICON Save while locked")
+    paint_finder_icon()
+    changed = "Pixel artwork changed — Save to write."
+    reloaded = "Reloaded saved artwork."
+    revert, save = wait_for_recognized(prefix+"-locked-typed",
+        lambda image: finder_icon_editor(image, True, changed))
+    click(*save)
+    move_pointer(width-64,height//2)
+    resedit_stage("verify locked ICON denial and original readback")
+    ok = wait_for_recognized(prefix+"-denied",
+        lambda image: color_lock_alert(image, center=520))
+    click(*ok)
+    move_pointer(width-64,height//2)
+    revert, _ = wait_for_recognized(prefix+"-denied-editor",
+        lambda image: finder_icon_editor(image, True, changed))
+    click(*revert)
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-unchanged",
+        lambda image: finder_icon_editor(image, False, reloaded))
+    owner_unlock(raise_inspector=False)
+    # The owner folder obscures the left canvas; the exposed Save
+    # button and palette swatch uniquely witness the underlying editor.
+    frame = output / "resedit-finder-unlocked-folder.ppm"
+    locate_text(frame, "Save", exact=True, min_top=0, box=(762,665,879,700), layout="7")
+    require_rgb_patch(frame, (798,131,811,144), ICON_RED)
+    click(850,600)
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-unlocked",
+        lambda image: finder_icon_editor(image, False, reloaded))
+    resedit_stage("paint and Save native ICON after Owner unlock")
+    paint_finder_icon()
+    revert, save = wait_for_recognized(prefix+"-owner-typed",
+        lambda image: finder_icon_editor(image, True, changed))
+    click(*save)
+    move_pointer(width-64,height//2)
+    resedit_stage("verify saved artwork and Revert readback")
+    revert, _ = wait_for_recognized(prefix+"-saved",
+        lambda image: finder_icon_editor(image, True,
+            "Artwork saved. Restart the edited application."))
+    click(*revert)
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-readback",
+        lambda image: finder_icon_editor(image, True, reloaded))
+    resedit_stage("Finder ICON artwork saved and reloaded")
 
 
 def native_system_about_color(image, expected):
@@ -2033,6 +2190,15 @@ def test_native_color_and_power_frames():
     about = fixtures / "system-color-stock-53145022636.png"
     selected = fixtures / "self-title-selected-53145022636.png"
     startup = fixtures / "self-color-stock-53145022636.png"
+    covered = fixtures / "self-title-covered-53158794637.png"
+    assert covered_self_text_list(covered) == (620, 124)
+    native_finder_icon(covered, False)
+    try:
+        native_finder_icon(covered, True)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Stock Trash accepted as edited artwork")
     native_system_about_color(about, SYSTEM_COLOR_DEFAULT)
     self_startup_color(startup, SELF_COLOR_DEFAULT)
     assert 420 <= self_title_entry(selected)[1] <= 432
@@ -2075,6 +2241,16 @@ def test_native_color_and_power_frames():
         assert box[0] <= x < box[2] and box[1] <= y < box[3]
     with tempfile.TemporaryDirectory() as directory:
         bad = Path(directory) / 'obscured.png'
+        with Image.open(covered) as source:
+            frame = source.convert("RGB")
+        ImageDraw.Draw(frame).rectangle((206,414,555,584), fill=(252,252,252))
+        frame.save(bad)
+        try:
+            covered_self_text_list(bad)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Obscured self list accepted")
         for _, box in SYSTEM_MENU_ROWS:
             with Image.open(menu) as source:
                 frame = source.convert('RGB')
@@ -2122,7 +2298,8 @@ command('qmp_capabilities')
 # Restart acceptance must distinguish a failed native boot from a failed edit.
 if mode in ('--resedit-restarted', '--resedit-system-restarted',
         '--resedit-system-control-restarted', '--resedit-self-restarted',
-        '--resedit-system-color-restarted', '--resedit-self-color-restarted'):
+        '--resedit-system-color-restarted', '--resedit-self-color-restarted',
+        '--resedit-finder-icon-restarted'):
     try:
         await_restart_desktop()
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
@@ -2140,13 +2317,19 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         '--resedit-self-write', '--resedit-self-restarted',
         '--resedit-system-control', '--resedit-system-control-restarted',
         '--resedit-system-color-write', '--resedit-system-color-restarted',
-        '--resedit-self-color-write', '--resedit-self-color-restarted'):
+        '--resedit-self-color-write', '--resedit-self-color-restarted',
+        '--resedit-finder-icon-write', '--resedit-finder-icon-restarted'):
     try:
         if mode == '--resedit-system-about':
             if os.environ.get('OSTEN_WRITABLE_OVERLAY'):
                 raise RuntimeError('System locked-save probe must use the isolated snapshot')
         elif not os.environ.get('OSTEN_WRITABLE_OVERLAY'):
             raise RuntimeError('ResEdit write acceptance requires a disposable overlay')
+        if mode in ("--resedit-finder-icon-write", "--resedit-finder-icon-restarted"):
+            changed = mode.endswith("restarted")
+            resedit_stage("verify actual Finder desktop Trash artwork")
+            wait_for_recognized("resedit-finder-icon-native-"+("after-boot" if changed else "before-write"),
+                lambda image: native_finder_icon(image, changed))
         if mode == '--resedit-restarted':
             resedit_stage('verify changed Finder selection menu after cold boot')
             verify_finder_context_label(FINDER_RENAME_PROBE, 'resedit-finder-context-label')
@@ -2162,7 +2345,7 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         if mode in ('--resedit-restarted', '--resedit-system-restarted',
                 '--resedit-system-control-restarted', '--resedit-self-restarted',
                 '--resedit-system-color-write', '--resedit-system-color-restarted',
-                '--resedit-self-color-restarted'):
+                '--resedit-self-color-restarted', '--resedit-finder-icon-restarted'):
             xy = wait_for_recognized('resedit-boot-applications',
                 boot_volume_applications)
             double_click(*xy)
@@ -2291,6 +2474,14 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
             open_system_about_inspector(SYSTEM_ABOUT_PROBE,
                 'resedit-system-about-after-boot-editor')
             resedit_stage('native System About title and stable INFO ID verified after clean boot')
+            raise SystemExit(0)
+        if mode == "--resedit-finder-icon-write":
+            verify_finder_icon_write()
+            shutdown_after_save()
+            raise SystemExit(0)
+        if mode == "--resedit-finder-icon-restarted":
+            open_finder_icon_editor(True, "resedit-finder-icon-after-boot")
+            resedit_stage("Native desktop Trash changed and stable ICON ID verified after clean boot")
             raise SystemExit(0)
         resedit_stage('verify Finder’s installed resource types')
         types = wait_for_finder_catalog()

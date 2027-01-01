@@ -120,6 +120,7 @@ OSTEN-RESOURCE-INDEX/1
 0xc5163bfb|TEXT|browser.pixel.write_failed|browser.pixel.write_failed|0|0
 0x0f1414fc|TEXT|browser.pixel.backup_failed|browser.pixel.backup_failed|0|0
 0x9a52f957|TEXT|browser.pixel.install_failed|browser.pixel.install_failed|0|0
+0x972e411c|TEXT|browser.pixel.conflict|browser.pixel.conflict|0|0
 0x74cff115|TEXT|browser.pixel.saved|browser.pixel.saved|0|0
 0xd8e6d3c3|TEXT|editor.preview_hint|editor.preview_hint|0|0
 0x65f8db7f|TEXT|editor.drag_hint|editor.drag_hint|0|0

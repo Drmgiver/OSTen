@@ -687,6 +687,7 @@ public:
             PostMessage(B_QUIT_REQUESTED);
             return;
         }
+        fSavedPixels = rgba;
         BView* background = new BView(Bounds(), "background",
             B_FOLLOW_ALL, B_WILL_DRAW);
         background->SetViewColor(BrowserUI().Color("browser.pixel.background", rgb_color{239, 239, 236, 255}));
@@ -749,6 +750,7 @@ private:
         std::vector<uint8> bytes;
         if (ReadPixels(fEntry, bytes)) {
             fCanvas->Reload(bytes);
+            fSavedPixels = bytes;
             fStatus->SetText(BrowserUI().String("browser.pixel.reloaded", "Reloaded saved artwork."));
         } else
             fStatus->SetText(BrowserUI().String("browser.pixel.reload_failed", "Unable to reload original artwork."));
@@ -793,52 +795,32 @@ private:
         if (!OwnerMayWrite(fEntry.path))
             return;
         const std::vector<uint8>& pixels = fCanvas->Pixels();
-        std::string tempName = fEntry.path + ".tmp.XXXXXX";
-        std::vector<char> temp(tempName.begin(), tempName.end());
-        temp.push_back('\0');
-        int fd = mkstemp(temp.data());
-        if (fd < 0) {
-            fStatus->SetText(BrowserUI().String("browser.pixel.tmp_failed", "Could not create temporary image file."));
+        const bool keepBackup = BrowserUI().Number(
+            "browser.pixel.keep_backup", 0, 0, 1) >= 0.5f;
+        const OSTenArtworkSaveResult result = OSTenSaveArtworkBytes(
+            fEntry.path, fSavedPixels, pixels, keepBackup);
+        if (result == OSTenArtworkSaveResult::Conflict) {
+            fStatus->SetText(BrowserUI().String("browser.pixel.conflict",
+                "Artwork changed on disk. Revert to reload before editing."));
             return;
         }
-        struct stat previousArtwork;
-        bool hasArtwork = stat(fEntry.path.c_str(),
-            &previousArtwork) == 0;
-        size_t done = 0;
-        bool ok = !hasArtwork
-            || fchmod(fd, previousArtwork.st_mode & 07777) == 0;
-        while (ok && done < pixels.size()) {
-            ssize_t n = write(fd, pixels.data() + done, pixels.size() - done);
-            if (n <= 0) { ok = false; break; }
-            done += (size_t)n;
-        }
-        if (fsync(fd) != 0)
-            ok = false;
-        if (close(fd) != 0)
-            ok = false;
-        if (!ok) {
-            unlink(temp.data());
-            fStatus->SetText(BrowserUI().String("browser.pixel.write_failed", "Could not write image; original preserved."));
+        if (result == OSTenArtworkSaveResult::BackupFailed) {
+            fStatus->SetText(BrowserUI().String("browser.pixel.backup_failed",
+                "Could not back up original artwork."));
             return;
         }
-        // Backups are opt-in. Never require one before an Owner edit.
-        // Rename the completed temporary file over the original atomically.
-        std::string backup = fEntry.path + ".bak";
-        bool keptBackup = BrowserUI().Number(
-            "browser.pixel.keep_backup", 0, 0, 1) >= 0.5f
-            && rename(fEntry.path.c_str(), backup.c_str()) == 0;
-        if (rename(temp.data(), fEntry.path.c_str()) != 0) {
-            if (keptBackup)
-                rename(backup.c_str(), fEntry.path.c_str());
-            unlink(temp.data());
-            fStatus->SetText(BrowserUI().String("browser.pixel.install_failed", "Could not install image; original restored."));
+        if (result != OSTenArtworkSaveResult::Saved) {
+            fStatus->SetText(BrowserUI().String("browser.pixel.write_failed",
+                "Could not write image; original preserved."));
             return;
         }
+        fSavedPixels = pixels;
         fCanvas->MarkSaved();
         fStatus->SetText(BrowserUI().String("browser.pixel.saved", "Artwork saved. Restart the edited application."));
     }
 
     ResourceEntry fEntry;
+    std::vector<uint8> fSavedPixels;
     PixelCanvas* fCanvas;
     BStringView* fStatus;
 };

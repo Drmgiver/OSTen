@@ -124,6 +124,7 @@ browser.pixel.tmp_failed=Could not create temporary image file.
 browser.pixel.write_failed=Could not write image; original preserved.
 browser.pixel.backup_failed=Could not back up original artwork.
 browser.pixel.install_failed=Could not install image; original restored.
+browser.pixel.conflict=Artwork changed on disk. Revert to reload before editing.
 browser.pixel.saved=Artwork saved. Restart the edited application.
 # Interim property inspector labels
 editor.preview_hint=Select a rectangle resource to preview and drag.

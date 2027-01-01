@@ -223,4 +223,50 @@ inline OSTenResourceSaveResult OSTenSaveResourceValues(
         ? Result::Unchanged : Result::IndexRollbackFailed;
 }
 
+enum class OSTenArtworkSaveResult { Saved, Conflict, Unchanged, BackupFailed };
+
+// Publish the completed RGBA file with a single atomic replacement. An
+// optional backup is a COPY of the previous artwork, never a rename that
+// removes the original before the new file is safely staged. Serialize
+// editor saves in this process and decline an outdated editor snapshot.
+// This is not a lock against arbitrary writers in other processes.
+inline OSTenArtworkSaveResult OSTenSaveArtworkBytes(
+    const std::string& path, const std::vector<uint8_t>& expected,
+    const std::vector<uint8_t>& edited, bool keepBackup,
+    int (*replace)(const char*, const char*) = rename)
+{
+    using namespace OSTenResourceSaveDetail;
+    using Result = OSTenArtworkSaveResult;
+    static std::mutex artworkLock;
+    std::lock_guard<std::mutex> lock(artworkLock);
+    if (expected.empty() || expected.size() != edited.size()
+        || expected.size() > 512u * 512u * 4u || expected.size() % 4 != 0)
+        return Result::Unchanged;
+    FILE* input = fopen(path.c_str(), "rb");
+    if (input == NULL)
+        return Result::Conflict;
+    struct stat info;
+    std::vector<uint8_t> current(expected.size());
+    const bool matches = fstat(fileno(input), &info) == 0
+        && S_ISREG(info.st_mode) && info.st_size == (off_t)expected.size()
+        && fread(current.data(), 1, current.size(), input) == current.size()
+        && fgetc(input) == EOF && !ferror(input) && current == expected;
+    if (fclose(input) != 0 || !matches)
+        return Result::Conflict;
+    const mode_t mode = info.st_mode & 07777;
+    const std::string next((const char*)edited.data(), edited.size());
+    StagedFile replacement;
+    if (!replacement.Prepare(path, next, mode))
+        return Result::Unchanged;
+    if (keepBackup) {
+        const std::string backupPath = path + ".bak";
+        const std::string previous((const char*)current.data(), current.size());
+        StagedFile backup;
+        if (!backup.Prepare(backupPath, previous, mode)
+            || !backup.Install(backupPath, replace))
+            return Result::BackupFailed;
+    }
+    return replacement.Install(path, replace) ? Result::Saved : Result::Unchanged;
+}
+
 #endif

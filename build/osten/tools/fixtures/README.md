@@ -23,3 +23,9 @@ with Pillow and Tesseract installed. Passing the replay is not a new VM pass.
   resedit-system-color-saved.ppm, resedit-system-color-readback.ppm,
   resedit-system-color-unchanged.ppm. Replay using
   `python3 build/osten/tools/finder-input-smoke.py --test-native-color-and-power-frames`.
+
+- self-title-covered-53158794637.png: combined evidence 18411480846,
+  SHA-256 2f05152cb5ffafeddcaef70c1284194009c0040944bd2b45c389dd8a4dba75a4.
+  Source preview-self-write/resedit-self-title-saved-reopened-before-raise.ppm.
+  The Owner window covers upper list rows; the full exposed title/ID rows
+  and stock native desktop Trash artwork are used for independent witnesses.

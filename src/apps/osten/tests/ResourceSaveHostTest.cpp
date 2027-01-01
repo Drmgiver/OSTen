@@ -131,6 +131,54 @@ int main()
         assert(save() == Result::Saved && replacements == 1);
         assert(access(index.c_str(), F_OK) != 0); // Legacy remains unindexed.
     }
+    const std::string artwork = root + "/trash-empty.rgba";
+    const std::string backup = artwork + ".bak";
+    using ArtResult = OSTenArtworkSaveResult;
+    const std::vector<uint8_t> before = {0, 0, 0, 0, 12, 34, 56, 255};
+    const std::vector<uint8_t> after = {220, 42, 47, 255, 12, 34, 56, 255};
+    const auto asBytes = [](const std::vector<uint8_t>& pixels) {
+        return std::string((const char*)pixels.data(), pixels.size());
+    };
+    const auto resetArtwork = [&] {
+        Write(artwork, asBytes(before));
+        assert(chmod(artwork.c_str(), 0640) == 0);
+        if (access(backup.c_str(), F_OK) == 0) assert(unlink(backup.c_str()) == 0);
+        replacements = 0;
+        failAt = 0;
+    };
+    resetArtwork();
+    assert(OSTenSaveArtworkBytes(artwork, before, after, false, Replace)
+        == ArtResult::Saved);
+    assert(replacements == 1 && Read(artwork) == asBytes(after));
+    assert(access(backup.c_str(), F_OK) != 0);
+    AssertMode(artwork, 0640);
+    assert(OSTenSaveArtworkBytes(artwork, before, after, false, Replace)
+        == ArtResult::Conflict);
+    assert(replacements == 1 && Read(artwork) == asBytes(after));
+    resetArtwork();
+    assert(OSTenSaveArtworkBytes(artwork, before, {1,2,3,4}, false, Replace)
+        == ArtResult::Unchanged);
+    assert(replacements == 0 && Read(artwork) == asBytes(before));
+    failAt = 1u << 1;
+    assert(OSTenSaveArtworkBytes(artwork, before, after, false, Replace)
+        == ArtResult::Unchanged);
+    assert(Read(artwork) == asBytes(before) && access(backup.c_str(), F_OK) != 0);
+    for (unsigned step : {1, 2}) {
+        resetArtwork();
+        failAt = 1u << step;
+        assert(OSTenSaveArtworkBytes(artwork, before, after, true, Replace)
+            == (step == 1 ? ArtResult::BackupFailed : ArtResult::Unchanged));
+        assert(Read(artwork) == asBytes(before));
+        if (step == 2) assert(Read(backup) == asBytes(before));
+        AssertMode(artwork, 0640);
+    }
+    resetArtwork();
+    assert(OSTenSaveArtworkBytes(artwork, before, after, true, Replace)
+        == ArtResult::Saved);
+    assert(Read(artwork) == asBytes(after) && Read(backup) == asBytes(before));
+    AssertMode(artwork, 0640);
+    AssertMode(backup, 0640);
+    assert(unlink(artwork.c_str()) == 0 && unlink(backup.c_str()) == 0);
     assert(unlink(manifest.c_str()) == 0);
     assert(rmdir(root.c_str()) == 0); // No temporary files leaked.
     puts("ResEdit resource save and rollback tests: PASS");

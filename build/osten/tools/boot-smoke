@@ -22,6 +22,16 @@ command -v socat >/dev/null
 
 # Keep standard preview runs disposable. ResEdit round trips may opt in
 # to a second file that survives this QEMU process and can be booted again.
+if [ "${OSTEN_FINDER_ICON:-0}" = 1 ]; then
+    if [ "${OSTEN_VERIFY_RESEDIT:-0}" != 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ] || [ "${OSTEN_VERIFY_SELF_WRITE:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_ABOUT:-0}" = 1 ]; then
+        echo 'Finder ICON acceptance requires its own Finder write overlay' >&2
+        exit 2
+    fi
+    if [ -z "${OSTEN_WRITABLE_OVERLAY:-}" ] || { [ "${OSTEN_RESEDIT_RESTARTED:-0}" != 1 ] && [ -e "$OSTEN_WRITABLE_OVERLAY" ]; } || { [ "${OSTEN_RESEDIT_RESTARTED:-0}" = 1 ] && [ ! -f "$OSTEN_WRITABLE_OVERLAY" ]; }; then
+        echo 'Finder ICON acceptance requires a new overlay, reused only on restart' >&2
+        exit 2
+    fi
+fi
 if [ "${OSTEN_SELF_COLOR:-0}" = 1 ] && [ "${OSTEN_VERIFY_SELF_WRITE:-0}" != 1 ]; then
     echo 'ResourceEditor color acceptance requires its own self-write overlay' >&2
     exit 2
@@ -178,6 +188,10 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" =
                 test -s "$output/resedit-system-about-native-after-boot.ppm"
                 test -s "$output/resedit-system-about-after-boot-editor.ppm"
             fi
+        elif [ "${OSTEN_FINDER_ICON:-0}" = 1 ]; then
+            python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-finder-icon-restarted
+            test -s "$output/resedit-finder-icon-native-after-boot.ppm"
+            test -s "$output/resedit-finder-icon-after-boot-editor.ppm"
         else
             python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-restarted
             test -s "$output/resedit-finder-rename-after-boot.ppm"
@@ -216,6 +230,13 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" =
                 test -s "$output/resedit-system-about-saved.ppm"
                 test -s "$output/resedit-system-about-saved-editor.ppm"
             fi
+        elif [ "${OSTEN_FINDER_ICON:-0}" = 1 ]; then
+            python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-finder-icon-write
+            test -s "$output/resedit-finder-icon-native-before-write.ppm"
+            test -s "$output/resedit-finder-icon-denied.ppm"
+            test -s "$output/resedit-finder-icon-unchanged.ppm"
+            test -s "$output/resedit-finder-icon-saved.ppm"
+            test -s "$output/resedit-finder-icon-readback.ppm"
         else
             python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-open
         fi
