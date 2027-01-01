@@ -12,10 +12,17 @@
 #include <vector>
 
 enum class OSTenResourceSaveResult {
-    Saved, Unchanged, IndexRollbackFailed
+    Saved, Unchanged, IndexRollbackFailed, Conflict
 };
 
 namespace OSTenResourceSaveDetail {
+
+// Serialize all ResEdit file publications inside this process.
+inline std::mutex& PublicationLock()
+{
+    static std::mutex lock;
+    return lock;
+}
 
 inline bool Read(const std::string& path, std::string& bytes, mode_t& mode,
     bool* missing = NULL)
@@ -75,6 +82,8 @@ public:
     }
 
     const std::string& Name() const { return fName; }
+    // On a failed rollback retain the staged version for explicit recovery.
+    std::string Release() { std::string name; name.swap(fName); return name; }
 
     bool Install(const std::string& path,
         int (*replace)(const char*, const char*))
@@ -97,6 +106,8 @@ inline bool EndsWith(const std::string& value, const std::string& suffix)
 
 inline const char* FieldType(const std::string& key)
 {
+    if (key.compare(0, 5, "menu.") == 0)
+        return "MENU";
     if (EndsWith(key, ".frame") || EndsWith(key, ".frame_key")
         || EndsWith(key, ".window_frame_key"))
         return "WLAY";
@@ -106,6 +117,16 @@ inline const char* FieldType(const std::string& key)
         return "COLR";
     if (EndsWith(key, ".order"))
         return "MENU";
+    if (key.find(".control.") != std::string::npos) {
+        if (EndsWith(key, ".divider") || EndsWith(key, ".default")
+            || EndsWith(key, ".checked") || EndsWith(key, ".minimum")
+            || EndsWith(key, ".maximum") || EndsWith(key, ".value")
+            || EndsWith(key, ".hash_marks") || EndsWith(key, ".hash_count"))
+            return "NUMB";
+        if (EndsWith(key, ".type") || EndsWith(key, ".caption_key")
+            || EndsWith(key, ".action"))
+            return "DLOG";
+    }
     return "TEXT";
 }
 
@@ -118,12 +139,14 @@ inline const char* FieldType(const std::string& key)
 inline OSTenResourceSaveResult OSTenSaveResourceValues(
     const std::string& manifestPath, const std::string& application,
     const std::map<std::string, std::string>& edits, bool allowNew,
-    int (*replace)(const char*, const char*) = rename)
+    int (*replace)(const char*, const char*) = rename,
+    const std::string* expectedDocument = NULL,
+    bool keepBackup = false, bool* keptBackup = NULL)
 {
     using namespace OSTenResourceSaveDetail;
     using Result = OSTenResourceSaveResult;
-    static std::mutex saveLock;
-    std::lock_guard<std::mutex> lock(saveLock);
+    std::lock_guard<std::mutex> lock(PublicationLock());
+    if (keptBackup != NULL) *keptBackup = false;
     if (edits.empty())
         return Result::Unchanged;
     for (const auto& edit : edits) {
@@ -139,6 +162,8 @@ inline OSTenResourceSaveResult OSTenSaveResourceValues(
     mode_t manifestMode;
     if (!Read(manifestPath, oldManifest, manifestMode))
         return Result::Unchanged;
+    if (expectedDocument != NULL && oldManifest != *expectedDocument)
+        return Result::Conflict;
     std::string manifest;
     std::set<std::string> found;
     for (size_t start = 0; start < oldManifest.size();) {
@@ -173,6 +198,15 @@ inline OSTenResourceSaveResult OSTenSaveResourceValues(
     StagedFile stagedManifest;
     if (!stagedManifest.Prepare(manifestPath, manifest, manifestMode))
         return Result::Unchanged;
+    // Optional copy, never move the original or make backup availability
+    // a condition of an otherwise permitted edit.
+    if (keepBackup) {
+        StagedFile backup;
+        const std::string backupPath = manifestPath + ".bak";
+        const bool copied = backup.Prepare(backupPath, oldManifest, manifestMode)
+            && backup.Install(backupPath, replace);
+        if (keptBackup != NULL) *keptBackup = copied;
+    }
     if (added.empty())
         return stagedManifest.Install(manifestPath, replace)
             ? Result::Saved : Result::Unchanged;
@@ -223,7 +257,7 @@ inline OSTenResourceSaveResult OSTenSaveResourceValues(
         ? Result::Unchanged : Result::IndexRollbackFailed;
 }
 
-enum class OSTenArtworkSaveResult { Saved, Conflict, Unchanged, BackupFailed };
+enum class OSTenArtworkSaveResult { Saved, Conflict, Unchanged, SavedWithoutBackup };
 
 // Publish the completed RGBA file with a single atomic replacement. An
 // optional backup is a COPY of the previous artwork, never a rename that
@@ -237,8 +271,7 @@ inline OSTenArtworkSaveResult OSTenSaveArtworkBytes(
 {
     using namespace OSTenResourceSaveDetail;
     using Result = OSTenArtworkSaveResult;
-    static std::mutex artworkLock;
-    std::lock_guard<std::mutex> lock(artworkLock);
+    std::lock_guard<std::mutex> lock(PublicationLock());
     if (expected.empty() || expected.size() != edited.size()
         || expected.size() > 512u * 512u * 4u || expected.size() % 4 != 0)
         return Result::Unchanged;
@@ -258,15 +291,91 @@ inline OSTenArtworkSaveResult OSTenSaveArtworkBytes(
     StagedFile replacement;
     if (!replacement.Prepare(path, next, mode))
         return Result::Unchanged;
+    bool backedUp = false;
     if (keepBackup) {
         const std::string backupPath = path + ".bak";
         const std::string previous((const char*)current.data(), current.size());
         StagedFile backup;
-        if (!backup.Prepare(backupPath, previous, mode)
-            || !backup.Install(backupPath, replace))
-            return Result::BackupFailed;
+        backedUp = backup.Prepare(backupPath, previous, mode)
+            && backup.Install(backupPath, replace);
     }
-    return replacement.Install(path, replace) ? Result::Saved : Result::Unchanged;
+    if (!replacement.Install(path, replace)) return Result::Unchanged;
+    return keepBackup && !backedUp ? Result::SavedWithoutBackup : Result::Saved;
+}
+
+enum class OSTenFileSaveResult { Saved, SavedWithBackup, Conflict, Unchanged };
+
+// The property inspector can save a complete document. Require the exact
+// bytes it loaded, not a later snapshot that would hide another editor's
+// changes. Preserve the target mode; optional backups never remove it.
+inline OSTenFileSaveResult OSTenReplaceResourceFile(
+    const std::string& path, const std::string& expected,
+    const std::string& edited, bool keepBackup,
+    int (*replace)(const char*, const char*) = rename)
+{
+    using namespace OSTenResourceSaveDetail;
+    using Result = OSTenFileSaveResult;
+    std::lock_guard<std::mutex> lock(PublicationLock());
+    std::string previous;
+    mode_t mode;
+    if (!Read(path, previous, mode) || previous != expected)
+        return Result::Conflict;
+    StagedFile next;
+    if (!next.Prepare(path, edited, mode))
+        return Result::Unchanged;
+    bool backedUp = false;
+    if (keepBackup) {
+        StagedFile backup;
+        const std::string backupPath = path + ".bak";
+        backedUp = backup.Prepare(backupPath, previous, mode)
+            && backup.Install(backupPath, replace);
+    }
+    if (!next.Install(path, replace))
+        return Result::Unchanged;
+    return backedUp ? Result::SavedWithBackup : Result::Saved;
+}
+
+enum class OSTenBackupResult { Restored, Missing, Conflict, Unchanged, RecoveryRequired };
+
+// Explicit Undo swaps two existing versions. Stage both first; the live
+// file is never absent. If the second publication fails, restore the live
+// bytes. In the exceptional double-failure case retain the staged current
+// bytes and return their path rather than dropping either version.
+// expectedSize == 0 means a manifest rather than fixed-size RGBA artwork.
+inline OSTenBackupResult OSTenSwapResourceBackup(const std::string& path,
+    std::string& recovery, size_t expectedSize = 0,
+    const std::string* expectedCurrent = NULL,
+    int (*replace)(const char*, const char*) = rename)
+{
+    using namespace OSTenResourceSaveDetail;
+    using Result = OSTenBackupResult;
+    std::lock_guard<std::mutex> lock(PublicationLock());
+    recovery.clear();
+    const std::string backupPath = path + ".bak";
+    std::string current, previous;
+    mode_t mode, backupMode;
+    bool missing = false;
+    if (!Read(backupPath, previous, backupMode, &missing))
+        return missing ? Result::Missing : Result::Unchanged;
+    if (!Read(path, current, mode))
+        return Result::Unchanged;
+    if (expectedCurrent != NULL && current != *expectedCurrent)
+        return Result::Conflict;
+    if (expectedSize != 0 && (current.size() != expectedSize
+        || previous.size() != expectedSize))
+        return Result::Unchanged;
+    StagedFile next, nextBackup, rollback;
+    if (!next.Prepare(path, previous, mode)
+        || !nextBackup.Prepare(backupPath, current, backupMode)
+        || !rollback.Prepare(path, current, mode)
+        || !next.Install(path, replace))
+        return Result::Unchanged;
+    if (nextBackup.Install(backupPath, replace))
+        return Result::Restored;
+    if (rollback.Install(path, replace))
+        return Result::Unchanged;
+    recovery = rollback.Release();
+    return Result::RecoveryRequired;
 }
 
 #endif

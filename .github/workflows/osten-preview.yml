@@ -77,6 +77,9 @@ jobs:
       - name: Replay native color and power-menu screenshots before building
         run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-color-and-power-frames
 
+      - name: Replay actual native Finder View menu ordering
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-finder-menu-frame
+
       - name: Check out Haiku buildtools
         run: |
           git clone --depth 1 https://github.com/haiku/buildtools.git ../buildtools
@@ -268,7 +271,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        route: [system-control, system-write, self-write, system-color, self-color, finder-icon]
+        route: [system-control, system-write, self-write, system-color, self-color, finder-icon, finder-menu]
     steps:
       - uses: actions/checkout@v5
 
@@ -373,6 +376,21 @@ jobs:
             exit 1
           fi
 
+      - name: Verify Finder native MENU edit and dispatch after cold boot
+        if: matrix.route == 'finder-menu'
+        run: |
+          if ! OSTEN_FINDER_MENU=1 OSTEN_VERIFY_RESEDIT=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-finder-menu.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-finder-menu; then
+            stage=$(cat preview-finder-menu/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-finder-menu/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=Finder MENU ResEdit VM smoke::%s\n' "$detail"
+            exit 1
+          fi
+
       - name: Record evidence provenance
         if: always()
         run: |
@@ -440,7 +458,7 @@ jobs:
         run: |
           [[ "$BUILD" == success && "$PREREQUISITES" == success && "$EDITS" == success ]]
           expected=""
-          for route in boot resedit system-about system-control system-write self-write system-color self-color finder-icon; do
+          for route in boot resedit system-about system-control system-write self-write system-color self-color finder-icon finder-menu; do
             manifest="evidence/preview-evidence-manifest-$route.txt"
             test -s "$manifest"
             grep -Fx "verification_commit=$GITHUB_SHA" "$manifest"

@@ -1831,6 +1831,136 @@ def verify_finder_icon_write():
     resedit_stage("Finder ICON artwork saved and reloaded")
 
 
+FINDER_MENU_KEY = "menu.view"
+FINDER_MENU_ID = "1e29e935"
+FINDER_MENU_STOCK = ("view_icons", "view_list", "arrange_name", "arrange_kind", "clean_up")
+FINDER_MENU_CHANGED = ("view_list", "view_icons", "arrange_name", "arrange_kind", "clean_up")
+
+
+def native_finder_view_menu(image, changed):
+    # Actual stock menu geometry observed in run 53173082564:
+    # View dropdown begins at x162,y24; its first two rows have 20px pitch.
+    labels = ("as List", "as Icons") if changed else ("as Icons", "as List")
+    rows = tuple(zip(labels, ((170, 25, 289, 43), (170, 45, 289, 64))))
+    rows += (("Arrange by Name", (170, 75, 291, 94)),
+             ("Arrange by Kind", (170, 95, 291, 114)),
+             ("Clean Up", (170, 115, 291, 133)))
+    for name, box in rows:
+        if normalized(recognize(image, box=box, layout="7")) != normalized(name):
+            raise RuntimeError(f"Expected native View menu row: {name}")
+    return locate_text(image, "as List", exact=True, min_top=0,
+        box=rows[0 if changed else 1][1], layout="7")
+
+
+def finder_menu_editor(image, changed, saved=False):
+    if normalized(recognize(image, box=(78, 0, 268, 25), layout="7")) != "file":
+        raise RuntimeError("ResEdit is not active")
+    # Dedicated native menu editor controls are composed from its own
+    # ResourceEditor manifest. Verify both title and each real command ID.
+    title = recognize(image, box=(185, 91, 475, 110), layout="7")
+    if normalized(title) != normalized("menu.view Menu Editor"):
+        raise RuntimeError(f"Wrong Menu Editor: {title}")
+    tokens = FINDER_MENU_CHANGED if changed else FINDER_MENU_STOCK
+    locations = [locate_text(image, token, exact=True, min_top=0,
+        box=(195, 151, 525, 540), layout="6") for token in tokens]
+    if any(locations[i][1] >= locations[i+1][1] for i in range(len(locations)-1)):
+        raise RuntimeError("Menu editor command order is incorrect")
+    # The separator must remain in between the two groups.
+    sep = recognize(image, box=(195, locations[1][1]+8, 525, locations[2][1]-7), layout="7")
+    if "separator" not in normalized(sep):
+        raise RuntimeError("Menu separator disappeared or changed")
+    status = normalized(recognize(image, box=(193, 594, 760, 619), layout="7"))
+    expected = "Saved. Restart the application to reload" if saved else "Command IDs retain their actions"
+    if status != normalized(expected):
+        raise RuntimeError(f"Wrong Menu Editor status: {status}")
+    down = locate_text(image, "Down", exact=True, min_top=0, box=(662, 292, 766, 327), layout="7")
+    revert = locate_text(image, "Revert", exact=True, min_top=0, box=(553, 551, 652, 592), layout="7")
+    save = locate_text(image, "Save", exact=True, min_top=0, box=(662, 551, 766, 592), layout="7")
+    return locations[0], down, revert, save
+
+
+def open_finder_menu_editor(changed, prefix):
+    types = wait_for_finder_catalog()
+    double_click(*find_finder_text_type(types, "Finder", "MENU"))
+    move_pointer(width-64, height//2)
+    wait_for_recognized(prefix+"-entries", lambda image: self_list_header(image, "MENU"))
+    double_click(*find_system_color_row(prefix, FINDER_MENU_KEY, FINDER_MENU_ID, kind="MENU"))
+    move_pointer(width-64, height//2)
+    return wait_for_recognized(prefix+"-editor", lambda image: finder_menu_editor(image, changed))
+
+
+def verify_finder_menu_write():
+    prefix = "resedit-finder-menu"
+    resedit_stage("open exact Finder View MENU and stable ID")
+    first, down, revert, save = open_finder_menu_editor(False, prefix+"-original")
+    resedit_stage("reorder native IDs and attempt Save while locked")
+    click(*first)
+    click(*down)
+    move_pointer(width-64, height//2)
+    _, _, _, save = wait_for_recognized(prefix+"-locked-typed", lambda image: finder_menu_editor(image, True))
+    click(*save)
+    move_pointer(width-64, height//2)
+    ok = wait_for_recognized(prefix+"-denied", lambda image: color_lock_alert(image, center=480))
+    click(*ok)
+    move_pointer(width-64, height//2)
+    _, _, revert, _ = wait_for_recognized(prefix+"-denied-editor", lambda image: finder_menu_editor(image, True))
+    click(*revert)
+    move_pointer(width-64, height//2)
+    wait_for_recognized(prefix+"-unchanged", lambda image: finder_menu_editor(image, False))
+    owner_unlock(raise_inspector=False)
+    frame = output / "resedit-finder-unlocked-folder.ppm"
+    # Only raise the editor when its own exposed controls establish it.
+    locate_text(frame, "Down", exact=True, min_top=0, box=(662, 292, 766, 327), layout="7")
+    locate_text(frame, "Save", exact=True, min_top=0, box=(662, 551, 766, 592), layout="7")
+    click(740, 520)
+    move_pointer(width-64, height//2)
+    first, down, _, _ = wait_for_recognized(prefix+"-unlocked", lambda image: finder_menu_editor(image, False))
+    click(*first)
+    click(*down)
+    move_pointer(width-64, height//2)
+    _, _, _, save = wait_for_recognized(prefix+"-owner-typed", lambda image: finder_menu_editor(image, True))
+    click(*save)
+    move_pointer(width-64, height//2)
+    _, _, revert, _ = wait_for_recognized(prefix+"-saved", lambda image: finder_menu_editor(image, True, saved=True))
+    click(*revert)
+    move_pointer(width-64, height//2)
+    wait_for_recognized(prefix+"-readback", lambda image: finder_menu_editor(image, True))
+    resedit_stage("Finder View menu order saved and reloaded, command identities retained")
+
+
+def test_native_finder_menu_frame():
+    import tempfile
+    fixture = Path(__file__).resolve().parent / "fixtures/native-finder-view-menu.png"
+    native_finder_view_menu(fixture, False)
+    try:
+        native_finder_view_menu(fixture, True)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Stock order accepted as changed")
+    # Lossless transplant of the two real native menu rows: replay exactly
+    # the changed order, not a fabricated full guest success.
+    with tempfile.TemporaryDirectory() as temporary, Image.open(fixture) as original:
+        edited = original.copy()
+        edited.paste(original.crop((170,45,289,64)), (170,25))
+        edited.paste(original.crop((170,25,289,43)), (170,45))
+        probe = Path(temporary) / "menu-reordered.png"
+        edited.save(probe)
+        native_finder_view_menu(probe, True)
+        try:
+            native_finder_view_menu(probe, False)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Changed order accepted as stock")
+    print("Native Finder View menu order replay: PASS")
+
+
+if sys.argv[1:] == ["--test-native-finder-menu-frame"]:
+    test_native_finder_menu_frame()
+    raise SystemExit(0)
+
+
 def native_system_about_color(image, expected):
     # Verify the native unchanged About title and independent body
     # witnesses, then test uniform paper pixels in separated regions.
@@ -2299,7 +2429,7 @@ command('qmp_capabilities')
 if mode in ('--resedit-restarted', '--resedit-system-restarted',
         '--resedit-system-control-restarted', '--resedit-self-restarted',
         '--resedit-system-color-restarted', '--resedit-self-color-restarted',
-        '--resedit-finder-icon-restarted'):
+        '--resedit-finder-icon-restarted', '--resedit-finder-menu-restarted'):
     try:
         await_restart_desktop()
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
@@ -2318,7 +2448,8 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         '--resedit-system-control', '--resedit-system-control-restarted',
         '--resedit-system-color-write', '--resedit-system-color-restarted',
         '--resedit-self-color-write', '--resedit-self-color-restarted',
-        '--resedit-finder-icon-write', '--resedit-finder-icon-restarted'):
+        '--resedit-finder-icon-write', '--resedit-finder-icon-restarted',
+        '--resedit-finder-menu-write', '--resedit-finder-menu-restarted'):
     try:
         if mode == '--resedit-system-about':
             if os.environ.get('OSTEN_WRITABLE_OVERLAY'):
@@ -2345,7 +2476,7 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         if mode in ('--resedit-restarted', '--resedit-system-restarted',
                 '--resedit-system-control-restarted', '--resedit-self-restarted',
                 '--resedit-system-color-write', '--resedit-system-color-restarted',
-                '--resedit-self-color-restarted', '--resedit-finder-icon-restarted'):
+                '--resedit-self-color-restarted', '--resedit-finder-icon-restarted', '--resedit-finder-menu-restarted'):
             xy = wait_for_recognized('resedit-boot-applications',
                 boot_volume_applications)
             double_click(*xy)
@@ -2361,14 +2492,21 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         resedit_stage('switch Applications to List view')
         menu = wait_for_screen('resedit-view-menu', lambda content:
             'aslist' in normalized(content))
-        try:
-            list_x, list_y = locate_text(menu, 'as List', min_top=18,
-                max_top=160, exact=True)
-        except RuntimeError:
-            # OCR may split the menu item's two words into separate regions.
-            # The opened menu's full item text was checked above.
-            list_x, list_y = locate_text(menu, 'List', min_top=18,
-                max_top=160, exact=True)
+        if mode in ("--resedit-finder-menu-write", "--resedit-finder-menu-restarted"):
+            changed = mode.endswith("restarted")
+            resedit_stage("verify native Finder View menu order and choose as List")
+            list_x, list_y = wait_for_recognized("resedit-finder-menu-native-" +
+                ("after-boot" if changed else "before-write"),
+                lambda image: native_finder_view_menu(image, changed))
+        else:
+            try:
+                list_x, list_y = locate_text(menu, 'as List', min_top=18,
+                    max_top=160, exact=True)
+            except RuntimeError:
+                # OCR may split the menu item's two words into separate regions.
+                # The opened menu's full item text was checked above.
+                list_x, list_y = locate_text(menu, 'List', min_top=18,
+                    max_top=160, exact=True)
         click(list_x, list_y)
         resedit_stage('verify Finder list headers and locate Resource Editor')
         apps = wait_for_screen('resedit-applications-list', lambda content:
@@ -2474,6 +2612,14 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
             open_system_about_inspector(SYSTEM_ABOUT_PROBE,
                 'resedit-system-about-after-boot-editor')
             resedit_stage('native System About title and stable INFO ID verified after clean boot')
+            raise SystemExit(0)
+        if mode == "--resedit-finder-menu-write":
+            verify_finder_menu_write()
+            shutdown_after_save()
+            raise SystemExit(0)
+        if mode == "--resedit-finder-menu-restarted":
+            open_finder_menu_editor(True, "resedit-finder-menu-after-boot")
+            resedit_stage("Native Finder View reordered and dispatched as List; stable MENU ID verified after clean boot")
             raise SystemExit(0)
         if mode == "--resedit-finder-icon-write":
             verify_finder_icon_write()

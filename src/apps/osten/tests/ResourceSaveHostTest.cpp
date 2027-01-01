@@ -131,6 +131,11 @@ int main()
         assert(save() == Result::Saved && replacements == 1);
         assert(access(index.c_str(), F_OK) != 0); // Legacy remains unindexed.
     }
+    assert(std::string(OSTenResourceSaveDetail::FieldType("menu.context.background")) == "MENU");
+    assert(std::string(OSTenResourceSaveDetail::FieldType("dialog.new.control.ok.frame")) == "WLAY");
+    assert(std::string(OSTenResourceSaveDetail::FieldType("dialog.new.control.ok.action")) == "DLOG");
+    assert(std::string(OSTenResourceSaveDetail::FieldType("dialog.new.control.ok.default")) == "NUMB");
+    assert(std::string(OSTenResourceSaveDetail::FieldType("dialog.new.control.list.background")) == "COLR");
     const std::string artwork = root + "/trash-empty.rgba";
     const std::string backup = artwork + ".bak";
     using ArtResult = OSTenArtworkSaveResult;
@@ -167,8 +172,8 @@ int main()
         resetArtwork();
         failAt = 1u << step;
         assert(OSTenSaveArtworkBytes(artwork, before, after, true, Replace)
-            == (step == 1 ? ArtResult::BackupFailed : ArtResult::Unchanged));
-        assert(Read(artwork) == asBytes(before));
+            == (step == 1 ? ArtResult::SavedWithoutBackup : ArtResult::Unchanged));
+        assert(Read(artwork) == asBytes(step == 1 ? after : before));
         if (step == 2) assert(Read(backup) == asBytes(before));
         AssertMode(artwork, 0640);
     }
@@ -178,6 +183,86 @@ int main()
     assert(Read(artwork) == asBytes(after) && Read(backup) == asBytes(before));
     AssertMode(artwork, 0640);
     AssertMode(backup, 0640);
+    // A stale manifest editor never overwrites a later revision (including
+    // unrelated fields or geometry aliases). No file is staged on conflict.
+    Write(manifest, original);
+    Write(index, indexBody);
+    const std::string stale = original + "other.changed=1\n";
+    replacements = 0;
+    assert(OSTenSaveResourceValues(manifest, "Finder",
+        {{"editor.title", "Different"}}, false, Replace, &stale)
+        == Result::Conflict);
+    assert(replacements == 0 && Read(manifest) == original
+        && Read(index) == indexBody);
+    bool kept = false;
+    assert(OSTenSaveResourceValues(manifest, "Finder",
+        {{"editor.title", "Different"}}, false, Replace, &original, true, &kept)
+        == Result::Saved && kept);
+    assert(Read(manifest + ".bak") == original);
+    assert(Read(index) == indexBody);
+    assert(unlink((manifest + ".bak").c_str()) == 0);
+    assert(unlink(index.c_str()) == 0);
+
+    using FileResult = OSTenFileSaveResult;
+    resetArtwork();
+    assert(OSTenReplaceResourceFile(artwork, "stale", asBytes(after), true, Replace)
+        == FileResult::Conflict && replacements == 0);
+    failAt = 1u << 1; // optional backup unavailable, original replacement still allowed
+    assert(OSTenReplaceResourceFile(artwork, asBytes(before), asBytes(after), true, Replace)
+        == FileResult::Saved);
+    assert(Read(artwork) == asBytes(after) && access(backup.c_str(), F_OK) != 0);
+    AssertMode(artwork, 0640);
+    resetArtwork();
+    failAt = 1u << 2;
+    assert(OSTenReplaceResourceFile(artwork, asBytes(before), asBytes(after), true, Replace)
+        == FileResult::Unchanged);
+    assert(Read(artwork) == asBytes(before) && Read(backup) == asBytes(before));
+
+    using UndoResult = OSTenBackupResult;
+    std::string recovery;
+    const std::string previous = asBytes(before);
+    const std::string current = asBytes(after);
+    const auto prepareUndo = [&] {
+        resetArtwork();
+        Write(artwork, current);
+        Write(backup, previous);
+        assert(chmod(backup.c_str(), 0600) == 0);
+    };
+    resetArtwork();
+    assert(OSTenSwapResourceBackup(artwork, recovery, before.size(), NULL, Replace)
+        == UndoResult::Missing && replacements == 0);
+    prepareUndo();
+    assert(OSTenSwapResourceBackup(artwork, recovery, before.size(), &previous, Replace)
+        == UndoResult::Conflict && replacements == 0);
+    Write(backup, "bad");
+    assert(OSTenSwapResourceBackup(artwork, recovery, before.size(), &current, Replace)
+        == UndoResult::Unchanged && replacements == 0);
+    for (unsigned step : {1, 2}) {
+        prepareUndo();
+        failAt = 1u << step;
+        assert(OSTenSwapResourceBackup(artwork, recovery, before.size(), &current, Replace)
+            == UndoResult::Unchanged);
+        assert(Read(artwork) == current && Read(backup) == previous && recovery.empty());
+        AssertMode(artwork, 0640);
+        AssertMode(backup, 0600);
+    }
+    prepareUndo();
+    failAt = (1u << 2) | (1u << 3);
+    assert(OSTenSwapResourceBackup(artwork, recovery, before.size(), &current, Replace)
+        == UndoResult::RecoveryRequired);
+    assert(Read(artwork) == previous && Read(backup) == previous);
+    assert(!recovery.empty() && Read(recovery) == current);
+    AssertMode(recovery, 0640);
+    assert(unlink(recovery.c_str()) == 0);
+    prepareUndo();
+    assert(OSTenSwapResourceBackup(artwork, recovery, before.size(), &current, Replace)
+        == UndoResult::Restored);
+    assert(Read(artwork) == previous && Read(backup) == current);
+    assert(OSTenSwapResourceBackup(artwork, recovery, before.size(), &previous, Replace)
+        == UndoResult::Restored);
+    assert(Read(artwork) == current && Read(backup) == previous);
+    AssertMode(artwork, 0640);
+    AssertMode(backup, 0600);
     assert(unlink(artwork.c_str()) == 0 && unlink(backup.c_str()) == 0);
     assert(unlink(manifest.c_str()) == 0);
     assert(rmdir(root.c_str()) == 0); // No temporary files leaked.

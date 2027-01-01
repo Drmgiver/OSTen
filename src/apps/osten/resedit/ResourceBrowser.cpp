@@ -760,28 +760,23 @@ private:
     {
         if (!OwnerMayWrite(fEntry.path))
             return;
-        std::string backup = fEntry.path + ".bak";
-        if (!ExistingFile(backup)) {
-            fStatus->SetText(BrowserUI().String("browser.pixel.no_backup", "No saved backup exists."));
+        std::string recovery;
+        const std::string expected((const char*)fSavedPixels.data(),
+            fSavedPixels.size());
+        const OSTenBackupResult result = OSTenSwapResourceBackup(fEntry.path,
+            recovery, fSavedPixels.size(), &expected);
+        if (result != OSTenBackupResult::Restored) {
+            if (result == OSTenBackupResult::Missing)
+                fStatus->SetText(BrowserUI().String("browser.pixel.no_backup", "No saved backup exists."));
+            else if (result == OSTenBackupResult::Conflict)
+                fStatus->SetText(BrowserUI().String("browser.pixel.conflict", "Artwork changed on disk. Revert to reload before editing."));
+            else if (result == OSTenBackupResult::RecoveryRequired)
+                fStatus->SetText((std::string(BrowserUI().String("editor.status.recovery_prefix",
+                    "Restore interrupted; other version retained:")) + " " + recovery).c_str());
+            else
+                fStatus->SetText(BrowserUI().String("browser.pixel.restore_failed", "Unable to restore backup."));
             return;
         }
-        std::string swap = fEntry.path + ".undo.XXXXXX";
-        std::vector<char> temp(swap.begin(), swap.end());
-        temp.push_back('\0');
-        int fd = mkstemp(temp.data());
-        if (fd < 0) {
-            fStatus->SetText(BrowserUI().String("browser.pixel.undo_failed", "Could not prepare undo."));
-            return;
-        }
-        close(fd);
-        unlink(temp.data());
-        if (rename(fEntry.path.c_str(), temp.data()) != 0
-            || rename(backup.c_str(), fEntry.path.c_str()) != 0) {
-            rename(temp.data(), fEntry.path.c_str());
-            fStatus->SetText(BrowserUI().String("browser.pixel.restore_failed", "Unable to restore backup."));
-            return;
-        }
-        rename(temp.data(), backup.c_str());
         _Revert();
         fStatus->SetText(BrowserUI().String("browser.pixel.restored", "Previous artwork restored; restart the target app."));
     }
@@ -804,19 +799,19 @@ private:
                 "Artwork changed on disk. Revert to reload before editing."));
             return;
         }
-        if (result == OSTenArtworkSaveResult::BackupFailed) {
-            fStatus->SetText(BrowserUI().String("browser.pixel.backup_failed",
-                "Could not back up original artwork."));
-            return;
-        }
-        if (result != OSTenArtworkSaveResult::Saved) {
+        if (result != OSTenArtworkSaveResult::Saved
+            && result != OSTenArtworkSaveResult::SavedWithoutBackup) {
             fStatus->SetText(BrowserUI().String("browser.pixel.write_failed",
                 "Could not write image; original preserved."));
             return;
         }
         fSavedPixels = pixels;
         fCanvas->MarkSaved();
-        fStatus->SetText(BrowserUI().String("browser.pixel.saved", "Artwork saved. Restart the edited application."));
+        if (result == OSTenArtworkSaveResult::SavedWithoutBackup)
+            fStatus->SetText(BrowserUI().String("browser.pixel.saved_without_backup",
+                "Artwork saved without backup. Restart the edited application."));
+        else
+            fStatus->SetText(BrowserUI().String("browser.pixel.saved", "Artwork saved. Restart the edited application."));
     }
 
     ResourceEntry fEntry;
@@ -991,12 +986,38 @@ private:
 };
 
 static bool
-WriteResourceValue(const ResourceEntry& item, const std::string& value)
+ReadResourceDocument(const ResourceEntry& entry, std::string& document,
+    std::map<std::string, std::string>& fields)
 {
-    std::map<std::string, std::string> changes;
-    changes[item.key] = value;
-    return OSTenSaveResourceValues(item.path, item.application, changes, false)
-        == OSTenResourceSaveResult::Saved;
+    std::string fresh;
+    mode_t mode;
+    if (!OSTenResourceSaveDetail::Read(entry.path, fresh, mode))
+        return false;
+    std::map<std::string, std::string> found;
+    for (size_t start = 0; start < fresh.size();) {
+        const size_t end = fresh.find('\n', start);
+        std::string line = fresh.substr(start, end == std::string::npos
+            ? end : end - start);
+        start = end == std::string::npos ? fresh.size() : end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos || eq == 0
+            || !found.emplace(line.substr(0, eq), line.substr(eq + 1)).second)
+            return false;
+    }
+    if (found.count(entry.key) == 0) return false;
+    document.swap(fresh);
+    fields.swap(found);
+    return true;
+}
+
+static OSTenResourceSaveResult
+WriteResourceValue(const ResourceEntry& item, const std::string& value,
+    const std::string& expected)
+{
+    return OSTenSaveResourceValues(item.path, item.application,
+        {{item.key, value}}, false, rename, &expected);
 }
 
 class MenuEditorWindow : public BWindow {
@@ -1138,34 +1159,13 @@ private:
 
     void _Load()
     {
-        FILE* input = fopen(fEntry.path.c_str(), "rb");
-        if (!input) {
+        std::map<std::string, std::string> fields;
+        if (!ReadResourceDocument(fEntry, fDocument, fields)) {
             fStatus->SetText(BrowserUI().String("browser.menu.read_failure",
                 "Cannot open resource document"));
             return;
         }
-        char line[8192];
-        std::string value;
-        bool found = false;
-        while (fgets(line, sizeof(line), input) != NULL) {
-            std::string entry(line);
-            if (entry.compare(0, fEntry.key.size(), fEntry.key) != 0
-                || entry.size() <= fEntry.key.size()
-                || entry[fEntry.key.size()] != '=')
-                continue;
-            value = entry.substr(fEntry.key.size() + 1);
-            while (!value.empty() && (value.back() == '\n'
-                || value.back() == '\r'))
-                value.pop_back();
-            found = true;
-            break;
-        }
-        fclose(input);
-        if (!found) {
-            fStatus->SetText(BrowserUI().String("browser.menu.not_found",
-                "Resource no longer exists"));
-            return;
-        }
+        const std::string& value = fields.at(fEntry.key);
         fCommands.clear();
         size_t start = 0;
         for (size_t i = 0; i <= value.size(); ++i) {
@@ -1185,12 +1185,19 @@ private:
     {
         if (!fDirty) return;
         if (!OwnerMayWrite(fEntry.path)) return;
-        if (!WriteResourceValue(fEntry, _Join(fCommands))) {
+        const std::string value = _Join(fCommands);
+        const OSTenResourceSaveResult result = WriteResourceValue(fEntry, value, fDocument);
+        if (result == OSTenResourceSaveResult::Conflict) {
+            fStatus->SetText(BrowserUI().String("editor.status.conflict",
+                "Resource changed on disk. Reload before editing."));
+            return;
+        }
+        if (result != OSTenResourceSaveResult::Saved) {
             fStatus->SetText(BrowserUI().String("browser.menu.save_failure",
                 "Save failed. Resource was not replaced"));
             return;
         }
-        fDirty = false;
+        _Load();
         fStatus->SetText(BrowserUI().String("browser.menu.saved",
             "Saved. Restart the application to reload"));
     }
@@ -1199,6 +1206,7 @@ private:
     BListView* fItems;
     BTextControl* fAction;
     BStringView* fStatus;
+    std::string fDocument;
     std::vector<std::string> fCommands;
     bool fDirty;
 };
@@ -1315,35 +1323,27 @@ private:
 
     void _Load()
     {
-        FILE* file = fopen(fEntry.path.c_str(), "rb");
-        if (file == NULL) return;
-        char row[8192];
-        int red = 255, green = 255, blue = 255;
-        while (fgets(row, sizeof(row), file) != NULL) {
-            std::string line(row);
-            if (line.compare(0, fEntry.key.size(), fEntry.key) != 0
-                || line.size() <= fEntry.key.size()
-                || line[fEntry.key.size()] != '=')
-                continue;
-            char remaining;
-            if (sscanf(row + fEntry.key.size() + 1, "%d,%d,%d %c",
-                    &red, &green, &blue, &remaining) != 3
-                || red < 0 || green < 0 || blue < 0
-                || red > 255 || green > 255 || blue > 255) {
-                fStatus->SetText(BrowserUI().String("browser.color.invalid",
-                    "This resource is not a valid RGB triple"));
-                fclose(file);
-                return;
-            }
-            for (int i = 0; i < 3; ++i)
-                fSlider[i]->SetValue(i == 0 ? red : i == 1 ? green : blue);
-            _Preview();
-            fStatus->SetText(BrowserUI().String("browser.color.ready",
-                "The preview reflects your selected values"));
-            fclose(file);
+        std::map<std::string, std::string> fields;
+        if (!ReadResourceDocument(fEntry, fDocument, fields)) {
+            fStatus->SetText(BrowserUI().String("browser.menu.read_failure",
+                "Cannot open resource document"));
             return;
         }
-        fclose(file);
+        int red, green, blue;
+        char remaining;
+        if (sscanf(fields.at(fEntry.key).c_str(), "%d,%d,%d %c",
+                &red, &green, &blue, &remaining) != 3
+            || red < 0 || green < 0 || blue < 0
+            || red > 255 || green > 255 || blue > 255) {
+            fStatus->SetText(BrowserUI().String("browser.color.invalid",
+                "This resource is not a valid RGB triple"));
+            return;
+        }
+        for (int i = 0; i < 3; ++i)
+            fSlider[i]->SetValue(i == 0 ? red : i == 1 ? green : blue);
+        _Preview();
+        fStatus->SetText(BrowserUI().String("browser.color.ready",
+            "The preview reflects your selected values"));
     }
 
     void _Save()
@@ -1353,7 +1353,14 @@ private:
         snprintf(text, sizeof(text), "%ld,%ld,%ld",
             (long)fSlider[0]->Value(), (long)fSlider[1]->Value(),
             (long)fSlider[2]->Value());
-        bool ok = WriteResourceValue(fEntry, text);
+        const OSTenResourceSaveResult result = WriteResourceValue(fEntry, text, fDocument);
+        if (result == OSTenResourceSaveResult::Conflict) {
+            fStatus->SetText(BrowserUI().String("editor.status.conflict",
+                "Resource changed on disk. Reload before editing."));
+            return;
+        }
+        const bool ok = result == OSTenResourceSaveResult::Saved;
+        if (ok) _Load();
         fStatus->SetText(BrowserUI().String(ok ? "browser.color.saved"
             : "browser.color.failed", ok
                 ? "Saved. Restart the application to reload"
@@ -1361,6 +1368,7 @@ private:
     }
 
     ResourceEntry fEntry;
+    std::string fDocument;
     BSlider* fSlider[3];
     ColorSample* fSample;
     BStringView* fStatus;
@@ -1695,22 +1703,12 @@ private:
 
     void _Load()
     {
-        FILE* input = fopen(fEntry.path.c_str(), "rb");
-        if (input == NULL) return;
         std::map<std::string, std::string> fields;
-        char row[8192];
-        while (fgets(row, sizeof(row), input) != NULL) {
-            std::string line(row);
-            if (line.empty() || line[0] == '#' || line[0] == ';') continue;
-            size_t eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            std::string value = line.substr(eq + 1);
-            while (!value.empty() && (value.back() == '\n'
-                || value.back() == '\r'))
-                value.pop_back();
-            fields[line.substr(0, eq)] = value;
+        if (!ReadResourceDocument(fEntry, fDocument, fields)) {
+            fStatus->SetText(BrowserUI().String("browser.menu.read_failure",
+                "Cannot open resource document"));
+            return;
         }
-        fclose(input);
         fHandles.clear();
         fValues = fields;
         if (!EndsWith(fEntry.key, ".controls")) return;
@@ -1949,11 +1947,15 @@ private:
             edits[fWindowKey] = window;
         }
         const OSTenResourceSaveResult result = OSTenSaveResourceValues(
-            fEntry.path, fEntry.application, edits, true);
+            fEntry.path, fEntry.application, edits, true, rename, &fDocument);
         const bool saved = result == OSTenResourceSaveResult::Saved;
         if (saved) {
-            for (const auto& edit : edits)
-                fValues[edit.first] = edit.second;
+            _Load();
+        }
+        if (result == OSTenResourceSaveResult::Conflict) {
+            fStatus->SetText(BrowserUI().String("editor.status.conflict",
+                "Resource changed on disk. Reload before editing."));
+            return;
         }
         if (result == OSTenResourceSaveResult::IndexRollbackFailed) {
             fStatus->SetText(BrowserUI().String("browser.layout.index_failed",
@@ -1969,6 +1971,7 @@ private:
     ResourceEntry fEntry;
     std::string fWindowKey;
     BRect fWindowFrame;
+    std::string fDocument;
     std::map<std::string, std::string> fValues;
     std::vector<LayoutHandle> fHandles;
     LayoutCanvas* fCanvas;

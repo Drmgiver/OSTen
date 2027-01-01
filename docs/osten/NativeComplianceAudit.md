@@ -787,3 +787,59 @@ rename. This is a process-local save serialization, not an OS-wide lock
 against arbitrary external writers. Further work remains: Undo behavior,
 other graphics, menu/geometry and remaining resource types. Current native
 catalog count: 1,225 (222 Finder, 313 System, 690 ResourceEditor).
+
+### January 1 — native ICON verified; safer property/Undo and MENU coverage
+
+Exact draft `7b7096896e8e6f1d868d7af7b9199f191d9b2a26`, PR run
+53173082564, verification commit a901b15d32282ce87f0dcfeeff27e08f6c5317e4,
+raw SHA-256 f94534f101eb249454c510c1ef910f4b9ff244394e6bde3e4b39bc8b67239e53:
+eight of nine distinct guest routes passed. Finder's installed Trash ICON
+was changed in the native editor, denied while locked, saved and reverted
+after Owner unlock, verified as changed pixels in the actual Finder desktop
+after a clean boot, and reopened by unchanged stable ID. ResEdit self-TEXT
+also completed its native cold-boot check. System INFO and COLR, Finder TEXT,
+boot, and the paired unchanged System control passed. Self-COLR saved and
+reloaded on its first boot, but its independent QEMU process remained at the
+native boot splash: 30 readiness observations over 150 seconds recorded
+unchanged IDE read and write counters. This is a boot failure, not evidence
+of a successful color round trip; the preceding exact build's self-COLR
+round trip passed. No screenshot acceptance condition has been relaxed.
+
+The draft now shares one process-local publication lock, compares an exact
+loaded manifest snapshot before writing, and retains a stale editor's draft
+so the Owner can reload or discard it. TEXT/INFO property saves on indexed
+catalogs use grouped value/index publication; keys already in an indexed
+catalog retain stable identities, and a new field receives its stable ID.
+The legacy unindexed inspector still supports complete document editing.
+MENU, COLR and DLOG saves check the same loaded document snapshot; edits to
+another field may require a deliberate Revert rather than silently
+overwriting a later revision. This is deliberately conservative and is
+not an operating-system-wide lock against unrelated external processes.
+New known menu, layout, dialog-control and numeric fields receive the
+corresponding type rather than all becoming TEXT.
+
+Optional backup copies do not remove the live file, and backup failure
+does not prevent an otherwise permitted write. Pixel/manifest Undo explicitly
+stages both versions, keeps the live path present, and rolls back the first
+replacement if the second fails; in a double-failure it retains the other
+version at an identified recovery path instead of silently deleting it.
+Artwork imports preserve original mode and verify expected dimensions.
+Host failure-injection tests cover missing/malformed artwork backups,
+stale snapshots, both swap replacements, rollback failure with a retained
+recovery file, and repeated explicit Undo. A manifest backup may contain
+fewer keys than the present index; the unused stable IDs are retained.
+These are ordinary filesystem failure guarantees, not a power-loss
+transaction across two files.
+
+A tenth separate guest route is staged for Finder MENU `menu.view`
+(ID 1e29e935): reorder View's first two command IDs using the native menu
+editor, prove locked denial and unchanged Revert, intentionally unlock and
+Save/Revert, then cold boot and verify the actual global View menu's new
+order and dispatch `as List` to a real Finder window before reopening the
+unchanged stable resource ID. The new stock menu OCR gate is replayed on
+a lossless actual guest frame and a two-row transplant with negative order
+checks; the new guest editor route itself still needs a native run. The
+current packaged catalog contains 1,229 typed resources (222 Finder,
+313 System, 694 ResourceEditor). Remaining work includes specialized
+geometry and dialog editing acceptance, comprehensive default/resource
+audit, remaining asset types and whole-scope verification.

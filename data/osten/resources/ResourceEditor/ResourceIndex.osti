@@ -119,6 +119,7 @@ OSTEN-RESOURCE-INDEX/1
 0x8cc64279|TEXT|browser.pixel.tmp_failed|browser.pixel.tmp_failed|0|0
 0xc5163bfb|TEXT|browser.pixel.write_failed|browser.pixel.write_failed|0|0
 0x0f1414fc|TEXT|browser.pixel.backup_failed|browser.pixel.backup_failed|0|0
+0x929b21b1|TEXT|browser.pixel.saved_without_backup|browser.pixel.saved_without_backup|0|0
 0x9a52f957|TEXT|browser.pixel.install_failed|browser.pixel.install_failed|0|0
 0x972e411c|TEXT|browser.pixel.conflict|browser.pixel.conflict|0|0
 0x74cff115|TEXT|browser.pixel.saved|browser.pixel.saved|0|0
@@ -254,6 +255,9 @@ OSTEN-RESOURCE-INDEX/1
 0x5e3d4846|TEXT|editor.status.duplicate_key|editor.status.duplicate_key|0|0
 0x99af9006|TEXT|editor.status.no_previous|editor.status.no_previous|0|0
 0xe0ff1895|TEXT|editor.status.restore_prepare|editor.status.restore_prepare|0|0
+0x871dfb6b|TEXT|editor.status.conflict|editor.status.conflict|0|0
+0x37cbf08e|TEXT|editor.status.stable_key|editor.status.stable_key|0|0
+0x61f39813|TEXT|editor.status.recovery_prefix|editor.status.recovery_prefix|0|0
 0x4b32f857|TEXT|editor.status.restore_failed|editor.status.restore_failed|0|0
 0xb4a31cfc|TEXT|editor.status.restore_backup_failed|editor.status.restore_backup_failed|0|0
 0x8de50add|TEXT|editor.status.restore_interface|editor.status.restore_interface|0|0

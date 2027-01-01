@@ -20,6 +20,7 @@
 #include "OSTenResources.h"
 #include "OSTenDialogLayout.h"
 #include "OSTenResourceIndex.h"
+#include "OSTenResourceSave.h"
 #include "OSTenGlobalMenu.h"
 #include "ResourceBrowser.h"
 #include "ResourceFilePanel.h"
@@ -532,19 +533,21 @@ private:
 
     bool _LoadPath(const std::string& path, const std::string& application)
     {
-        FILE* file = fopen(path.c_str(), "rb");
-        if (file == NULL) {
+        std::string document;
+        mode_t mode;
+        if (!OSTenResourceSaveDetail::Read(path, document, mode)) {
             _Status(std::string(EditorResources().String("editor.status.cannot_open_prefix",
                 "Cannot open ")) + path);
             return false;
         }
         std::vector<ResourceLine> lines;
-        char buffer[8192];
-        while (fgets(buffer, sizeof(buffer), file) != NULL) {
+        for (size_t start = 0; start < document.size();) {
+            const size_t end = document.find('\n', start);
             ResourceLine line;
-            line.line = buffer;
-            while (!line.line.empty() && (line.line.back() == '\n'
-                || line.line.back() == '\r'))
+            line.line = document.substr(start, end == std::string::npos
+                ? end : end - start);
+            start = end == std::string::npos ? document.size() : end + 1;
+            if (!line.line.empty() && line.line.back() == '\r')
                 line.line.pop_back();
             size_t equals = line.line.find('=');
             line.setting = equals != std::string::npos && equals > 0
@@ -555,13 +558,15 @@ private:
             }
             lines.push_back(line);
         }
-        bool success = !ferror(file);
-        fclose(file);
-        if (!success) {
-            _Status(std::string(EditorResources().String("editor.status.error_read_prefix",
-                "Error reading ")) + path);
-            return false;
-        }
+        fLoadedDocument = document;
+        const size_t slash = path.rfind('/');
+        const std::string indexPath = (slash == std::string::npos
+            ? "" : path.substr(0, slash + 1)) + "ResourceIndex.osti";
+        struct stat indexStat;
+        fIndexed = stat(indexPath.c_str(), &indexStat) == 0 || errno != ENOENT;
+        fLoadedValues.clear();
+        for (const auto& line : lines)
+            if (line.setting) fLoadedValues[line.key] = line.value;
         fLines.swap(lines);
         fPath = path;
         fApplication = application;
@@ -686,11 +691,11 @@ private:
             fOrder->AddItem(new BStringItem(items[i].c_str()));
     }
 
-    void _Apply()
+    bool _Apply()
     {
         if (fPath.empty()) {
             _Status(EditorResources().String("editor.status.open_resource", "Open an application or .ostr resource file first."));
-            return;
+            return false;
         }
         std::string key(fKey->Text());
         std::string value(fValue->Text());
@@ -703,13 +708,18 @@ private:
             || value.find('\r') != std::string::npos
             || value.size() > 7900) {
             _Status(EditorResources().String("editor.status.invalid_value", "Invalid key or value. Nothing was changed."));
-            return;
+            return false;
+        }
+        if (fIndexed && fSelection >= 0 && fLines[fSelection].key != key) {
+            _Status(EditorResources().String("editor.status.stable_key",
+                "Indexed keys are stable identities. Edit the value or add a new property."));
+            return false;
         }
         for (size_t i = 0; i < fLines.size(); ++i) {
             if (fLines[i].setting && fLines[i].key == key
                 && (int32)i != fSelection) {
                 _Status(EditorResources().String("editor.status.duplicate_key", "Duplicate resource key. Nothing was changed."));
-                return;
+                return false;
             }
         }
         if (fSelection >= 0) {
@@ -730,6 +740,7 @@ private:
             "Changed ")) + key
             + EditorResources().String("editor.status.changed_suffix",
                 ". Press Save to write."));
+        return true;
     }
 
     void _Move(int direction)
@@ -753,39 +764,30 @@ private:
         fOrder->Select(next);
     }
 
-    bool _SwapBackup(const std::string& file)
+    bool _SwapBackup(const std::string& file, size_t size = 0,
+        const std::string* expected = NULL)
     {
-        std::string backup = file + ".bak";
-        if (access(backup.c_str(), R_OK) != 0) {
+        std::string recovery;
+        const OSTenBackupResult result = OSTenSwapResourceBackup(file,
+            recovery, size, expected);
+        if (result == OSTenBackupResult::Restored)
+            return true;
+        if (result == OSTenBackupResult::Missing)
             _Status(EditorResources().String("editor.status.no_previous", "No previous version is available for that resource."));
-            return false;
-        }
-        std::string temp = file + ".restore.XXXXXX";
-        std::vector<char> name(temp.begin(), temp.end());
-        name.push_back(0);
-        int fd = mkstemp(&name[0]);
-        if (fd < 0) {
-            _Status(EditorResources().String("editor.status.restore_prepare", "Could not prepare the restore operation."));
-            return false;
-        }
-        close(fd);
-        unlink(&name[0]);
-        if (rename(file.c_str(), &name[0]) != 0
-            || rename(backup.c_str(), file.c_str()) != 0) {
-            rename(&name[0], file.c_str());
+        else if (result == OSTenBackupResult::Conflict)
+            _Status(EditorResources().String("editor.status.conflict", "Resource changed on disk. Reload before editing."));
+        else if (result == OSTenBackupResult::RecoveryRequired)
+            _Status(std::string(EditorResources().String("editor.status.recovery_prefix", "Restore interrupted; other version retained:")) + " " + recovery);
+        else
             _Status(EditorResources().String("editor.status.restore_failed", "Restore failed. Existing resource kept."));
-            return false;
-        }
-        if (rename(&name[0], backup.c_str()) != 0)
-            _Status(EditorResources().String("editor.status.restore_backup_failed", "Restored, but the new backup could not be retained."));
-        return true;
+        return false;
     }
 
     void _UndoSave()
     {
         if (fPath.empty() || !_OwnerAllowsChanges())
             return;
-        if (_SwapBackup(fPath)) {
+        if (_SwapBackup(fPath, 0, &fLoadedDocument)) {
             _LoadPath(fPath, fApplication);
             _Status(EditorResources().String("editor.status.restore_interface", "Previous interface restored. Restart edited application."));
         }
@@ -798,7 +800,7 @@ private:
         const AssetDefinition& asset = fAssets[fAssetIndex];
         if (!_OwnerAllowsChanges(asset.path))
             return;
-        if (_SwapBackup(asset.path))
+        if (_SwapBackup(asset.path, (size_t)asset.width * asset.height * 4))
             _Status(EditorResources().String("editor.status.restore_artwork", "Previous graphic restored. Restart the target application."));
     }
 
@@ -852,45 +854,20 @@ private:
         }
         delete bitmap;
 
-        std::string path = asset.path;
-        std::string temporary = path + ".tmp.XXXXXX";
-        std::vector<char> filename(temporary.begin(), temporary.end());
-        filename.push_back(0);
-        int fd = mkstemp(&filename[0]);
-        if (fd < 0) {
-            _Status(EditorResources().String("editor.status.image_temp_failed", "Cannot save graphic. Check System Folder access."));
+        std::string previous;
+        mode_t mode;
+        if (!OSTenResourceSaveDetail::Read(asset.path, previous, mode)
+            || previous.size() != rgba.size()) {
+            _Status(EditorResources().String("editor.status.image_dimensions", "Graphic must match the listed pixel dimensions and be 32-bit."));
             return;
         }
-        struct stat previousGraphic;
-        bool hasGraphic = stat(path.c_str(), &previousGraphic) == 0;
-        size_t offset = 0;
-        bool success = !hasGraphic
-            || fchmod(fd, previousGraphic.st_mode & 07777) == 0;
-        while (success && offset < rgba.size()) {
-            ssize_t written = write(fd, &rgba[offset], rgba.size() - offset);
-            if (written <= 0) { success = false; break; }
-            offset += (size_t)written;
-        }
-        if (fsync(fd) != 0)
-            success = false;
-        if (close(fd) != 0)
-            success = false;
-        if (!success) {
-            unlink(&filename[0]);
+        const std::string replacement((const char*)rgba.data(), rgba.size());
+        const OSTenFileSaveResult result = OSTenReplaceResourceFile(asset.path,
+            previous, replacement, EditorResources().Number(
+                "editor.keep_backup", 0, 0, 1) >= 0.5f);
+        if (result != OSTenFileSaveResult::Saved
+            && result != OSTenFileSaveResult::SavedWithBackup) {
             _Status(EditorResources().String("editor.status.image_write_failed", "Graphic import failed. Existing resource preserved."));
-            return;
-        }
-        // Installing a resource does not require making a backup.
-        std::string backup = path + ".bak";
-        bool keptBackup = EditorResources().Number(
-            "editor.keep_backup", 0, 0, 1) >= 0.5f
-            && access(path.c_str(), F_OK) == 0
-            && rename(path.c_str(), backup.c_str()) == 0;
-        if (rename(&filename[0], path.c_str()) != 0) {
-            if (keptBackup)
-                rename(backup.c_str(), path.c_str());
-            unlink(&filename[0]);
-            _Status(EditorResources().String("editor.status.image_install_failed", "Cannot install graphic. Previous resource restored."));
             return;
         }
         _Status(std::string(EditorResources().String(
@@ -928,62 +905,63 @@ private:
         }
         if (!_OwnerAllowsChanges())
             return;
+        const std::string selectedKey(fKey->Text());
         // Apply any visible property edit before persisting the manifest.
         if (fSelection >= 0 && (fLines[fSelection].value != fValue->Text()
-            || fLines[fSelection].key != fKey->Text()))
-            _Apply();
+            || fLines[fSelection].key != fKey->Text())) {
+            if (!_Apply()) return;
+        }
         if (!fDirty) {
             _Status(EditorResources().String("editor.status.no_changes", "No changes to save."));
             return;
         }
-        std::string body;
-        for (size_t i = 0; i < fLines.size(); ++i) {
-            body += fLines[i].line;
-            body += "\n";
+        bool keptBackup = false;
+        const bool wantBackup = EditorResources().Number(
+            "editor.keep_backup", 0, 0, 1) >= 0.5f;
+        if (fIndexed) {
+            std::map<std::string, std::string> changes;
+            for (const auto& line : fLines) {
+                if (!line.setting) continue;
+                const auto old = fLoadedValues.find(line.key);
+                if (old == fLoadedValues.end() || old->second != line.value)
+                    changes[line.key] = line.value;
+            }
+            if (!changes.empty()) {
+                const OSTenResourceSaveResult result = OSTenSaveResourceValues(
+                    fPath, fApplication, changes, true, rename,
+                    &fLoadedDocument, wantBackup, &keptBackup);
+                if (result != OSTenResourceSaveResult::Saved) {
+                    if (result == OSTenResourceSaveResult::IndexRollbackFailed)
+                        _Status(EditorResources().String("browser.layout.index_failed",
+                            "Layout unchanged, but the unused index entries could not be removed"));
+                    else if (result == OSTenResourceSaveResult::Conflict)
+                        _Status(EditorResources().String("editor.status.conflict", "Resource changed on disk. Reload before editing."));
+                    else
+                        _Status(EditorResources().String("editor.status.save_install_failed", "Could not install edited resources. Original preserved."));
+                    return;
+                }
+            }
+        } else {
+            std::string body;
+            for (const auto& line : fLines)
+                body += line.line + "\n";
+            const OSTenFileSaveResult result = OSTenReplaceResourceFile(
+                fPath, fLoadedDocument, body, wantBackup);
+            if (result != OSTenFileSaveResult::Saved
+                && result != OSTenFileSaveResult::SavedWithBackup) {
+                if (result == OSTenFileSaveResult::Conflict)
+                    _Status(EditorResources().String("editor.status.conflict", "Resource changed on disk. Reload before editing."));
+                else
+                    _Status(EditorResources().String("editor.status.save_install_failed", "Could not install edited resources. Original preserved."));
+                return;
+            }
+            keptBackup = result == OSTenFileSaveResult::SavedWithBackup;
         }
-        std::string temporary = fPath + ".tmp.XXXXXX";
-        std::vector<char> name(temporary.begin(), temporary.end());
-        name.push_back(0);
-        int fd = mkstemp(&name[0]);
-        if (fd < 0) {
-            _Status(EditorResources().String("editor.status.save_temp_failed", "Save failed. Unlock System Folder and check permissions."));
-            return;
-        }
-        struct stat previousManifest;
-        bool hasManifest = stat(fPath.c_str(), &previousManifest) == 0;
-        size_t offset = 0;
-        bool success = !hasManifest
-            || fchmod(fd, previousManifest.st_mode & 07777) == 0;
-        while (success && offset < body.size()) {
-            ssize_t written = write(fd, body.data() + offset,
-                body.size() - offset);
-            if (written <= 0) { success = false; break; }
-            offset += (size_t)written;
-        }
-        if (fsync(fd) != 0)
-            success = false;
-        if (close(fd) != 0)
-            success = false;
-        if (!success) {
-            unlink(&name[0]);
-            _Status(EditorResources().String("editor.status.save_write_failed", "Could not write changes. Original resources untouched."));
-            return;
-        }
-
-        // The Owner decides whether to keep backups. A backup failure
-        // must not veto a permitted resource modification.
-        std::string backup = fPath + ".bak";
-        bool keptBackup = EditorResources().Number(
-            "editor.keep_backup", 0, 0, 1) >= 0.5f
-            && rename(fPath.c_str(), backup.c_str()) == 0;
-        if (rename(&name[0], fPath.c_str()) != 0) {
-            if (keptBackup)
-                rename(backup.c_str(), fPath.c_str());
-            unlink(&name[0]);
-            _Status(EditorResources().String("editor.status.save_install_failed", "Could not install edited resources. Original preserved."));
-            return;
-        }
-        fDirty = false;
+        // Re-read the committed document, preserving its exact bytes for
+        // the next edit. Reload also refreshes the index-driven artwork list.
+        if (!_LoadPath(fPath, fApplication)) return;
+        _Populate(selectedKey);
+        _Select();
         _Status(keptBackup
             ? EditorResources().String("editor.status.saved_backup",
                 "Saved with backup. Restart the edited app.")
@@ -998,6 +976,9 @@ private:
 
     std::string fApplication;
     std::string fPath;
+    std::string fLoadedDocument;
+    std::map<std::string, std::string> fLoadedValues;
+    bool fIndexed = false;
     std::vector<ResourceLine> fLines;
     std::vector<int32> fIndices;
     BListView* fKeys;
