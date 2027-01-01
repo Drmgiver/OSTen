@@ -666,3 +666,45 @@ recognizer was also replayed against the six failed launch panels and
 previous successful navigation frames. These are host screenshot replays,
 not fresh VM acceptance; the unlocked COLR Save and reboot still require
 new guest evidence.
+
+### Typed consumer audit and first native System COLR save
+
+Run 53131264888 passed six of seven isolated boot/edit routes, including
+Finder, System, and ResourceEditor text persistence and the paired no-save
+control. The seventh reached the exact `about.color.paper` ID 19c13462,
+changed it to (0,242,238), correctly refused locked Save, reloaded the
+original value, then saved and reloaded the changed RGB after Owner unlock.
+The SHA-verified evidence archive 18398704399 shows all these actual
+screens. The test stopped at clean shutdown, not the save: the menu was
+open with its three correct rows, but broad OCR included the background
+Finder title. No cold-boot color claim yet. Native System menu verification
+now recognizes the exact About, Restart and Shut Down rows independently
+and locates the requested command only inside its row. Replayed all seven
+captured power/About menu images and rejected closed/background frames.
+Four further lossless real screenshot fixtures now validate locked and
+saved RGB readback and the precise System menu before a new build.
+
+Catalog audit: 57 previously TEXT-indexed nontext resources now appear in
+the proper type groups, without changing any existing resource ID, key,
+label or value. System has six decorator RGB resources and 12 decorator/
+clock layout values retyped; ResourceEditor has 30 colors (including all
+15 editable palette slots), seven layout values and two numeric backup
+preferences retyped. COLR entries now reach the dedicated native RGB
+editor instead of the text-property path. Window bounds, canvas frame
+and inspector dividers are discoverable as WLAY; backup preferences as
+NUMB. Added the two formerly unindexed decorator tab text colors as
+COLR, with new stable IDs 066cd9e5 and 76555c10 and the stock light UI
+defaults (0,0,0) and (80,80,80); older catalogs without these overrides
+still inherit the existing native fallback colors. This keeps the shipped
+classic appearance while allowing intentional changes.
+
+The source check now tests the semantic type and value of literal numeric,
+RGB and geometry consumers, including catalog aliases and the System
+decorator, plus the dynamic palette keys, composed control frame aliases,
+inline frames, dividers and font fields. It explicitly resolves Finder's
+System-owned global bar height. This validates 91 Finder, 136 System, and
+200 ResourceEditor numeric/color/geometry bindings, alongside the separate
+font checks. Missing or mistyped bindings fail before the expensive build.
+The total is now 1184 indexed resources (221 Finder, 311 System, 652
+ResourceEditor). This source-level conformance check does not prove each
+individual resource's guest write, reload, or native visual effect.

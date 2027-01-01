@@ -7,6 +7,7 @@ catalogs and their references, not yet full runtime/GUI compliance.
 from __future__ import annotations
 
 import collections
+import math
 import pathlib
 import re
 import sys
@@ -127,6 +128,95 @@ def check_native_catalog_bindings() -> None:
         missing = sorted(keys - (set(values) & set(entries)))
         check(not missing, f"{app}: uneditable literal catalog bindings: {missing}")
         print(f"{app}: {len(keys)} literal UI catalog bindings checked")
+
+
+def check_typed_resource_consumers() -> None:
+    """Accessor meaning must agree with the declared discoverable type.
+
+    Unlike a string-format heuristic this keeps numeric-looking text valid.
+    Include catalog aliases (ui.Color etc.), the System decorator, and
+    explicit dynamic/composed fields whose keys aren't literal C++ calls.
+    """
+    sources = {
+        "Finder": list((ROOT / "src/apps/osten/finder").glob("*.cpp")),
+        "System": list((ROOT / "src/apps/osten/system").glob("*.cpp"))
+            + list((ROOT / "src/add-ons/decorators/OSTenClassicDecorator").glob("*.cpp")),
+        "ResourceEditor": list((ROOT / "src/apps/osten/resedit").glob("*.cpp")),
+    }
+    containers = {
+        "Color": {"COLR"},
+        "Rect": {"WLAY", "DLOG", "INFO", "NTFY", "RECT"},
+        "Point": {"WLAY", "DLOG", "INFO", "NTFY"},
+        # Some numeric layout/font/control-strip members are deliberately
+        # grouped with the native structured resource they describe.
+        "Number": {"NUMB", "WLAY", "DLOG", "INFO", "NTFY", "FONT", "CTRL"},
+    }
+    manifests = {app: parse_manifest(BASE / app / "Interface.ostr") for app in APPS}
+    indexes = {app: parse_index(BASE / app / "ResourceIndex.osti") for app in APPS}
+    uses: dict[str, set[tuple[str, str]]] = {app: set() for app in APPS}
+    pattern = re.compile(r'(?:\.|->)\s*(Rect|Color|Number|Point|Font)\(\s*"([A-Za-z0-9._-]+)"')
+    # Finder uses System's global bar height rather than a separate local
+    # resource. Keep this explicit; do not silently accept wrong ownership.
+    shared = {("Finder", "layout.bar.height"): "System"}
+    for owner, paths in sources.items():
+        for path in paths:
+            for method, key in pattern.findall(path.read_text(encoding="utf-8")):
+                app = shared.get((owner, key), owner)
+                if method == "Font":
+                    for field in ("family", "style", "size"):
+                        font_key = f"{key}.{field}"
+                        entry = indexes[app].get(font_key)
+                        check(entry is not None and entry[1] == "FONT"
+                              and font_key in manifests[app],
+                              f"{app}: Font consumer {font_key} missing or mistyped")
+                        # Empty font overrides intentionally inherit the
+                        # native font. Check only nonempty sizes.
+                        if field == "size" and manifests[app].get(font_key):
+                            uses[app].add(("Number", font_key))
+                else:
+                    uses[app].add((method, key))
+    uses["ResourceEditor"].update(("Color", f"browser.palette.{n:02d}") for n in range(1, 16))
+    # The shared composer resolves frame_key aliases and text-control
+    # divider fields through Rect/Number using keys assembled at runtime.
+    for app, values in manifests.items():
+        for key, value in values.items():
+            if key.endswith(".frame_key") and ".control." in key:
+                uses[app].add(("Rect", value))
+            if ".control." in key and key.endswith(".divider"):
+                uses[app].add(("Number", key))
+            if ".control." in key and key.endswith(".frame"):
+                uses[app].add(("Rect", key))
+    check('snprintf(key, sizeof(key), "browser.palette.%02d", slot)' in
+          (ROOT / "src/apps/osten/resedit/ResourceBrowser.cpp").read_text(encoding="utf-8"),
+          "ResourceEditor: palette dynamic key contract changed")
+    # The decorator previously fell back to these stock light UI defaults.
+    # Prevent accidental visual changes when exposing explicit RGB overrides.
+    interface_defs = (ROOT / "src/kits/interface/InterfaceDefs.cpp").read_text(encoding="utf-8")
+    for symbol, key in (("B_WINDOW_TEXT_COLOR", "decorator.focus_text"),
+                        ("B_WINDOW_INACTIVE_TEXT_COLOR", "decorator.inactive_text")):
+        light = re.search(r"\{(\d+), (\d+), (\d+), 255\},\s*// " + symbol + r"\b",
+                          interface_defs)
+        check(light is not None and manifests["System"].get(key) == ",".join(light.groups()),
+              f"System: {key} must preserve stock light theme text color")
+    for app in APPS:
+        for method, key in sorted(uses[app]):
+            entry = indexes[app].get(key)
+            check(entry is not None and entry[1] in containers[method],
+                  f"{app}: {method} consumer {key} is missing or incorrectly "
+                  f"typed as {entry[1] if entry else '(missing)'}")
+            value = manifests[app].get(key, "")
+            try:
+                if method == "Color":
+                    channels = [int(v) for v in value.split(",")]
+                    valid = len(channels) == 3 and all(0 <= v <= 255 for v in channels)
+                else:
+                    numbers = [float(v) for v in value.split(",")]
+                    valid = len(numbers) == {"Rect": 4, "Point": 2, "Number": 1}[method] and all(
+                        math.isfinite(v) for v in numbers)
+            except ValueError:
+                valid = False
+            check(valid, f"{app}: {method} consumer {key} has invalid default {value!r}")
+        print(f"{app}: {len(uses[app])} typed numeric/color/geometry consumers checked")
 
 
 def check_file_panel_resources() -> None:
@@ -476,6 +566,7 @@ def main() -> int:
     for app in APPS:
         validate_app(app)
     check_native_catalog_bindings()
+    check_typed_resource_consumers()
     check_file_panel_resources()
     check_editor_bindings()
     validate_pixel_canvas_defaults()

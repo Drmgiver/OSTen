@@ -74,6 +74,9 @@ jobs:
       - name: Replay native chooser screenshots before building
         run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-chooser-frames
 
+      - name: Replay native color and power-menu screenshots before building
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-color-and-power-frames
+
       - name: Check out Haiku buildtools
         run: |
           git clone --depth 1 https://github.com/haiku/buildtools.git ../buildtools

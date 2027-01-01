@@ -15,3 +15,11 @@ actual OCR and geometry before entering a new guest.
 
 Run `python3 build/osten/tools/finder-input-smoke.py --test-native-chooser-frames`
 with Pillow and Tesseract installed. Passing the replay is not a new VM pass.
+
+- system-color-{power,saved,readback,locked}-53131264888.png: isolated
+  color evidence artifact 18398704399, SHA-256
+  dad771b32c16aa6cfd97ac0a06993be6d096eef143ea317a7033db48d67ab3a1.
+  Sources under preview-system-color/: resedit-system-power-menu.ppm,
+  resedit-system-color-saved.ppm, resedit-system-color-readback.ppm,
+  resedit-system-color-unchanged.ppm. Replay using
+  `python3 build/osten/tools/finder-input-smoke.py --test-native-color-and-power-frames`.

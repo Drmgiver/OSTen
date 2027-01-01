@@ -1631,17 +1631,37 @@ def native_system_about_color(image, expected):
     return True
 
 
+SYSTEM_MENU_ROWS = (
+    ("About OSTen...", (5, 25, 115, 45)),
+    ("Restart...", (5, 53, 115, 74)),
+    ("Shut Down...", (5, 74, 115, 93)),
+)
+
+
+def native_system_menu_command(image, requested):
+    # The menu is only 118 pixels wide. Whole-window OCR can merge menu
+    # labels with the background Finder title and omit About or Restart.
+    # Require all three exact menu rows, then locate only the requested
+    # command in its own row. Never accept background text or blind clicks.
+    target = None
+    for label, box in SYSTEM_MENU_ROWS:
+        observed = recognize(image, box=box, layout="7")
+        if normalized(observed) != normalized(label):
+            raise RuntimeError(f"Expected native System menu row {label!r}: {observed.strip()!r}")
+        if label == requested:
+            target = box
+    if target is None:
+        raise RuntimeError(f"Unknown native System command {requested!r}")
+    return locate_text(image, requested, exact=True, min_top=target[1],
+        max_top=target[3], box=target, layout="7")
+
+
 def verify_native_system_about_after_boot(color_expected=None):
     resedit_stage('open System About command after independent boot')
     wait_for_recognized('resedit-system-after-boot-root', finder_special)
     click(43, 12)
-    def about_menu(image):
-        menu = normalized(recognize(image, box=(0, 25, 280, 155)))
-        if 'restart' not in menu or 'shutdown' not in menu:
-            raise RuntimeError('Expected native System menu')
-        return locate_text(image, 'About OSTen...', exact=True,
-            min_top=25, box=(0, 25, 280, 155))
-    xy = wait_for_recognized('resedit-system-about-menu-after-boot', about_menu)
+    xy = wait_for_recognized('resedit-system-about-menu-after-boot',
+        lambda image: native_system_menu_command(image, "About OSTen..."))
     click(*xy)
     move_pointer(width - 64, height // 2)
     if color_expected is None:
@@ -1697,13 +1717,8 @@ def shutdown_after_save():
     move_pointer(width - 64, height // 2)
     wait_for_recognized('resedit-finder-before-shutdown', finder_special)
     click(43, 12)
-    def power_menu(image):
-        menu = normalized(recognize(image, box=(0, 25, 280, 155)))
-        if 'aboutosten' not in menu or 'restart' not in menu:
-            raise RuntimeError('Expected native OSTen system menu')
-        return locate_text(image, 'Shut Down', exact=True, min_top=25,
-            box=(0, 25, 280, 155))
-    xy = wait_for_recognized('resedit-system-power-menu', power_menu)
+    xy = wait_for_recognized('resedit-system-power-menu',
+        lambda image: native_system_menu_command(image, "Shut Down..."))
     click(*xy)
     xy = wait_for_recognized('resedit-system-shutdown-dialog',
         shutdown_confirmation)
@@ -1943,6 +1958,54 @@ def test_native_chooser_frames():
                 else:
                     raise AssertionError(f'Obscured chooser accepted: {box}')
     print('Native chooser screenshot replay and negative witnesses passed')
+
+
+def test_native_color_and_power_frames():
+    """Replay exact saved/readback evidence and system menu from run 53131264888."""
+    import tempfile
+    from PIL import ImageDraw
+    fixtures = Path(__file__).parent / 'fixtures'
+    menu = fixtures / 'system-color-power-53131264888.png'
+    saved = fixtures / 'system-color-saved-53131264888.png'
+    readback = fixtures / 'system-color-readback-53131264888.png'
+    untouched = fixtures / 'system-color-locked-53131264888.png'
+    # Actual retained RGB from successful owner Save/Revert vs locked Revert.
+    color_editor(saved, SYSTEM_COLOR_PROBE, saved=True)
+    color_editor(readback, SYSTEM_COLOR_PROBE)
+    color_editor(untouched, SYSTEM_COLOR_DEFAULT)
+    for image, expected, saved_state in (
+            (readback, SYSTEM_COLOR_DEFAULT, False),
+            (untouched, SYSTEM_COLOR_PROBE, False),
+            (readback, SYSTEM_COLOR_PROBE, True)):
+        try:
+            color_editor(image, expected, saved=saved_state)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Wrong color or save witness accepted")
+    for requested, (_, box) in zip(
+            ("About OSTen...", "Restart...", "Shut Down..."), SYSTEM_MENU_ROWS):
+        x, y = native_system_menu_command(menu, requested)
+        assert box[0] <= x < box[2] and box[1] <= y < box[3]
+    with tempfile.TemporaryDirectory() as directory:
+        bad = Path(directory) / 'obscured.png'
+        for _, box in SYSTEM_MENU_ROWS:
+            with Image.open(menu) as source:
+                frame = source.convert('RGB')
+            ImageDraw.Draw(frame).rectangle(box, fill=(216, 216, 216))
+            frame.save(bad)
+            try:
+                native_system_menu_command(bad, "Shut Down...")
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError(f"Obscured native menu accepted: {box}")
+    print("Native saved/locked RGB and exact System power menu screenshot witnesses passed")
+
+
+if sys.argv[1:] == ['--test-native-color-and-power-frames']:
+    test_native_color_and_power_frames()
+    raise SystemExit(0)
 
 
 if sys.argv[1:] == ['--test-native-chooser-frames']:
