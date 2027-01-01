@@ -80,6 +80,9 @@ jobs:
       - name: Replay actual native Finder View menu ordering
         run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-finder-menu-frame
 
+      - name: Replay native System About list geometry
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-system-layout-frame
+
       - name: Check out Haiku buildtools
         run: |
           git clone --depth 1 https://github.com/haiku/buildtools.git ../buildtools
@@ -271,7 +274,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        route: [system-control, system-write, self-write, system-color, self-color, finder-icon, finder-menu]
+        route: [system-control, system-write, self-write, system-color, self-color, finder-icon, finder-menu, system-layout]
     steps:
       - uses: actions/checkout@v5
 
@@ -342,6 +345,21 @@ jobs:
             detail="${detail//$'\r'/%0D}"
             detail="${detail//$'\n'/%0A}"
             printf '::error title=System COLR ResEdit VM smoke::%s\n' "$detail"
+            exit 1
+          fi
+
+      - name: Verify System native DLOG layout edit and About geometry after cold boot
+        if: matrix.route == 'system-layout'
+        run: |
+          if ! OSTEN_SYSTEM_LAYOUT=1 OSTEN_VERIFY_SYSTEM_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-system-layout.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-system-layout; then
+            stage=$(cat preview-system-layout/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-system-layout/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=System DLOG ResEdit VM smoke::%s\n' "$detail"
             exit 1
           fi
 
@@ -458,7 +476,7 @@ jobs:
         run: |
           [[ "$BUILD" == success && "$PREREQUISITES" == success && "$EDITS" == success ]]
           expected=""
-          for route in boot resedit system-about system-control system-write self-write system-color self-color finder-icon finder-menu; do
+          for route in boot resedit system-about system-control system-write self-write system-color self-color finder-icon finder-menu system-layout; do
             manifest="evidence/preview-evidence-manifest-$route.txt"
             test -s "$manifest"
             grep -Fx "verification_commit=$GITHUB_SHA" "$manifest"

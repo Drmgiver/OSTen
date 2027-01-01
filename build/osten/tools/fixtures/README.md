@@ -36,3 +36,16 @@ with Pillow and Tesseract installed. Passing the replay is not a new VM pass.
   Source preview-finder-menu/resedit-finder-menu-original-editor.ppm.
   Replay via --test-native-finder-menu-frame, including rejection of wrong
   row order and an extra command. Row swaps are synthetic replay only.
+
+- native-finder-{view-menu,menu-editor}-changed.png: actual independent
+  cold-boot frames in run 53202449622, combined evidence artifact 18427163688
+  SHA-256 04f418a0e1d82b094cb6cb9db0d304a8731483347081bab37066df06f5ac5524.
+  Sources preview-finder-menu/restarted/resedit-finder-menu-native-after-boot.ppm
+  and resedit-finder-menu-after-boot-editor.ppm. The changed order and
+  original stable ID were verified in the real guest. Replay both actual
+  frames alongside the stock and synthetic negative cases.
+
+- The actual stock System About frame (system-color-stock-53145022636.png)
+  also provides the native app-list border and contents witnesses for
+  --test-native-system-layout-frame. A translated copy is a synthetic
+  geometry recognition regression only, not a new native layout edit.

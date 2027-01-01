@@ -738,3 +738,4 @@ file_panel.artwork.height=0
 browser.layout.load_failed=Invalid layout. Repair its resource fields before reloading.
 browser.layout.invalid_frame=Enter four finite coordinates with positive width and height.
 browser.layout.unchanged=No layout changes to save.
+browser.layout.alias_conflict=Conflicting edits to a shared resource. Reload and edit once.

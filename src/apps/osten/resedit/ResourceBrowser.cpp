@@ -1942,10 +1942,10 @@ private:
     {
         if (!fLoaded || !OwnerMayWrite(fEntry.path)) return;
         std::map<std::string, std::string> edits;
+        bool conflict = false;
         const auto stage = [&](const std::string& key, const std::string& value) {
-            const auto old = fValues.find(key);
-            if (old != fValues.end() ? old->second != value : !value.empty())
-                edits[key] = value;
+            if (!OSTenStageLayoutEdit(fValues, edits, key, value))
+                conflict = true;
         };
         const auto stageFrame = [&](const std::string& key, const BRect& frame) {
             const auto old = fValues.find(key);
@@ -1981,6 +1981,11 @@ private:
         stage(fEntry.key, order);
         if (!fWindowKey.empty() && fWindowFrame.IsValid())
             stageFrame(fWindowKey, fWindowFrame);
+        if (conflict) {
+            fStatus->SetText(BrowserUI().String("browser.layout.alias_conflict",
+                "Conflicting edits to a shared resource. Reload and edit once."));
+            return;
+        }
         if (edits.empty()) {
             fStatus->SetText(BrowserUI().String("browser.layout.unchanged",
                 "No layout changes to save."));

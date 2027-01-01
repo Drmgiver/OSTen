@@ -1998,6 +1998,20 @@ def test_native_finder_menu_frame():
             pass
         else:
             raise AssertionError("Extra command row accepted")
+    # Actual clean-boot frames from exact green run 53202449622 replace
+    # reliance on the synthetic positives alone.
+    actual_menu = fixture.with_name("native-finder-view-menu-changed.png")
+    actual_editor = fixture.with_name("native-finder-menu-editor-changed.png")
+    native_finder_view_menu(actual_menu, True)
+    finder_menu_editor(actual_editor, True)
+    for frame, verifier in ((actual_menu, native_finder_view_menu),
+                            (actual_editor, finder_menu_editor)):
+        try:
+            verifier(frame, False)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Actual cold-boot changed menu accepted as stock")
     print("Native Finder View menu and editor order replay: PASS")
 
 
@@ -2022,6 +2036,192 @@ def native_system_about_color(image, expected):
     for patch in ((650, 85, 710, 100), (650, 160, 710, 170), (150, 84, 162, 99)):
         require_rgb_patch(image, patch, expected)
     return True
+
+
+SYSTEM_LAYOUT_KEY = "about.controls"
+SYSTEM_LAYOUT_ID = "d6e04b19"
+SYSTEM_LAYOUT_SHIFT = 12
+LAYOUT_EDITOR_TITLE = "about.controls Dialog Layout Editor"
+LAYOUT_EDITOR_READY = "Control frames loaded from the application's resources"
+LAYOUT_EDITOR_SAVED = "Layout saved. Restart the application to reload"
+
+
+def native_system_about_layout(image, changed):
+    # The source window remains stock. Its app list is moved +12px in
+    # X only; check independently both left/right borders, the white
+    # interior, old/new exterior, unchanged header and the actual list.
+    native_system_about_color(image, SYSTEM_COLOR_DEFAULT)
+    require_menu_label(image, "Running Applications", (164, 344, 310, 364))
+    dx = SYSTEM_LAYOUT_SHIFT if changed else 0
+    for top in (399, 519, 568):
+        require_rgb_patch(image, (162+dx, top, 163+dx, top+5), (200,200,200))
+        require_rgb_patch(image, (163+dx, top, 164+dx, top+5), (152,152,152))
+        require_rgb_patch(image, (165+dx, top, 171+dx, top+5), (255,255,255))
+        require_rgb_patch(image, (702+dx, top, 703+dx, top+5), (152,152,152))
+        require_rgb_patch(image, (704+dx, top, 707+dx, top+5), SYSTEM_COLOR_DEFAULT)
+    require_rgb_patch(image, (163+dx, 375, 700+dx, 376), (152,152,152))
+    require_rgb_patch(image, (164+dx, 578, 700+dx, 579), (152,152,152))
+    if changed:
+        require_rgb_patch(image, (162, 398, 170, 405), SYSTEM_COLOR_DEFAULT)
+    else:
+        require_rgb_patch(image, (710, 398, 718, 405), SYSTEM_COLOR_DEFAULT)
+    # The list still contains its live native application rows, not a
+    # rectangle of white paint. Finder is alphabetically sorted below
+    # app_server, debug_server and Deskbar in all accepted stock boots.
+    locate_text(image, "Finder", exact=True, min_top=0,
+        box=(171+dx, 480, 270+dx, 506), layout="7")
+    return True
+
+
+def layout_editor_title(content):
+    if normalized(content) == normalized(LAYOUT_EDITOR_TITLE):
+        return True
+    # Haiku title tabs may end in an actual ellipsis when clipped. Require
+    # the complete key and a literal prefix of the dedicated editor suffix.
+    return content.strip().endswith(("...", "…")) and normalized(content) in (
+        normalized(SYSTEM_LAYOUT_KEY + " Dialog Layout Editor"[:length])
+        for length in range(1, len(" Dialog Layout Editor")))
+
+
+def system_layout_editor(image, changed, selected=False, saved=False):
+    if normalized(recognize(image, box=(78,0,268,25), layout="7")) != "file":
+        raise RuntimeError("ResEdit is not active")
+    # Source geometry of the first native Layout Editor fixture. On failure
+    # preserve its real frame and correct recognition from evidence, never
+    # accept a generic window or a nonmatching geometry.
+    titles = []
+    for title_box in ((145,50,410,69), (145,50,390,69), (143,49,377,69)):
+        for method in (Image.Resampling.BICUBIC, Image.Resampling.NEAREST):
+            title = recognize(image, box=title_box, layout="7", resample=method)
+            titles.append(title.strip())
+            if layout_editor_title(title):
+                break
+        if layout_editor_title(title):
+            break
+    else:
+        raise RuntimeError(f"Wrong Dialog Layout Editor title: {titles!r}")
+    require_menu_label(image, "Drag a control to move it; drag its lower-right handle to resize",
+        (136,80,853,108))
+    require_menu_label(image, "Control ID", (881, 124, 979, 159))
+    require_menu_label(image, "Window frame", (881,472,980,507))
+    # BWindow origin 120,70; canvas at 14,42; preview origin 20,20.
+    # apps frame 19,296,542,497. Bottom is clipped by the canvas,
+    # but both vertical borders and the top edge are visible.
+    dx = SYSTEM_LAYOUT_SHIFT if changed else 0
+    left, right, top = 173+dx, 696+dx, 428
+    outline=(80,90,103)
+    fill=(191,220,250) if selected else (234,234,232)
+    require_rgb_patch(image, (left,top+30,left+1,top+85), outline)
+    require_rgb_patch(image, (right,top+30,right+1,top+85), outline)
+    require_rgb_patch(image, (left+25,top,right-25,top+1), outline)
+    require_rgb_patch(image, (left+25,top+31,left+85,top+60), fill)
+    require_rgb_patch(image, (left-7,top+30,left-4,top+70), (252,252,251))
+    require_menu_label(image,"apps",(left+4,top+4,left+75,top+23))
+    status = "apps" if selected else (LAYOUT_EDITOR_SAVED if saved else LAYOUT_EDITOR_READY)
+    require_menu_label(image, status, (136,570,598,614))
+    require_menu_label(image,"Revert",(648,580,694,598))
+    require_menu_label(image,"Save",(777,580,814,598))
+    return (670,589),(794,589)
+
+
+def drag_layout_control():
+    # Press within the validated control fill, away from its resize handle.
+    # Use real QMP motion with the button held rather than typing a raw
+    # manifest replacement. The preview must exhibit the exact translated
+    # edges before Save is clicked.
+    move_pointer(300,470)
+    command('input-send-event', {'events':[
+        {'type':'btn','data':{'down':True,'button':'left'}}]})
+    time.sleep(.3)
+    move_pointer(300+SYSTEM_LAYOUT_SHIFT,470)
+    time.sleep(.4)
+    command('input-send-event', {'events':[
+        {'type':'btn','data':{'down':False,'button':'left'}}]})
+    move_pointer(width-64,height//2)
+    time.sleep(.6)
+
+
+def open_system_layout_editor(changed,prefix):
+    types=wait_for_recognized(prefix+"-types",
+        lambda image: finder_catalog_geometry(image,"System") and image)
+    double_click(*find_finder_text_type(types,"System","DLOG"))
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-entries",lambda image:self_list_header(image,"DLOG"))
+    double_click(*find_system_color_row(prefix,SYSTEM_LAYOUT_KEY,SYSTEM_LAYOUT_ID,kind="DLOG"))
+    move_pointer(width-64,height//2)
+    resedit_stage("verify native About layout editor and exact apps control frame")
+    return wait_for_recognized(prefix+"-editor",lambda image:system_layout_editor(image,changed))
+
+
+def verify_system_layout_write():
+    prefix="resedit-system-layout"
+    open_system_layout_editor(False,prefix+"-original")
+    resedit_stage("drag native apps list and attempt Save while locked")
+    drag_layout_control()
+    _,save=wait_for_recognized(prefix+"-locked-typed",
+        lambda image:system_layout_editor(image,True,selected=True))
+    click(*save)
+    move_pointer(width-64,height//2)
+    ok=wait_for_recognized(prefix+"-denied",lambda image:color_lock_alert(image,center=692))
+    click(*ok)
+    move_pointer(width-64,height//2)
+    revert,_=wait_for_recognized(prefix+"-denied-editor",
+        lambda image:system_layout_editor(image,True,selected=True))
+    click(*revert)
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-unchanged",lambda image:system_layout_editor(image,False))
+    owner_unlock(raise_inspector=False)
+    frame=output/"resedit-finder-unlocked-folder.ppm"
+    require_menu_label(frame,"Save",(777,580,814,598))
+    require_menu_label(frame,"Revert",(648,580,694,598))
+    click(1180,540)
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-unlocked",lambda image:system_layout_editor(image,False))
+    resedit_stage("move native apps control and publish after intentional Owner unlock")
+    drag_layout_control()
+    _,save=wait_for_recognized(prefix+"-owner-typed",
+        lambda image:system_layout_editor(image,True,selected=True))
+    click(*save)
+    move_pointer(width-64,height//2)
+    revert,_=wait_for_recognized(prefix+"-saved",
+        lambda image:system_layout_editor(image,True,saved=True))
+    click(*revert)
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-readback",lambda image:system_layout_editor(image,True))
+    resedit_stage("DLOG changed apps geometry persisted in installed manifest")
+
+
+def test_native_system_layout_frame():
+    import tempfile
+    fixture=Path(__file__).resolve().parent/"fixtures/system-color-stock-53145022636.png"
+    native_system_about_layout(fixture,False)
+    try:
+        native_system_about_layout(fixture,True)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Stock geometry accepted as changed")
+    # Replay a translation of only the real list's rectangle. This is a
+    # recognition test and is not a native GUI or persisted change claim.
+    with tempfile.TemporaryDirectory() as d,Image.open(fixture) as original:
+        probe=Path(d)/"layout-shift.png"
+        shifted=original.copy()
+        shifted.paste(SYSTEM_COLOR_DEFAULT,(162,374,704,580))
+        shifted.paste(original.crop((162,374,704,580)),(162+SYSTEM_LAYOUT_SHIFT,374))
+        shifted.save(probe)
+        native_system_about_layout(probe,True)
+        try:
+            native_system_about_layout(probe,False)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Shifted app list accepted as stock")
+    print("Native About layout geometry replay: PASS")
+
+
+if sys.argv[1:]==["--test-native-system-layout-frame"]:
+    test_native_system_layout_frame()
+    raise SystemExit(0)
 
 
 SYSTEM_MENU_ROWS = (
@@ -2049,7 +2249,7 @@ def native_system_menu_command(image, requested):
         max_top=target[3], box=target, layout="7")
 
 
-def verify_native_system_about_after_boot(color_expected=None):
+def verify_native_system_about_after_boot(color_expected=None, layout_changed=None):
     resedit_stage('open System About command after independent boot')
     wait_for_recognized('resedit-system-after-boot-root', finder_special)
     click(43, 12)
@@ -2057,7 +2257,11 @@ def verify_native_system_about_after_boot(color_expected=None):
         lambda image: native_system_menu_command(image, "About OSTen..."))
     click(*xy)
     move_pointer(width - 64, height // 2)
-    if color_expected is None:
+    if layout_changed is not None:
+        resedit_stage("verify actual native About list geometry and unchanged neighboring labels")
+        wait_for_recognized("resedit-system-layout-native-" + ("after-boot" if layout_changed else "before-write"),
+            lambda image: native_system_about_layout(image,layout_changed))
+    elif color_expected is None:
         resedit_stage('verify actual native About window uses persisted title')
         wait_for_recognized('resedit-system-about-native-after-boot',
             lambda image: native_system_about(image, SYSTEM_ABOUT_PROBE))
@@ -2473,7 +2677,7 @@ command('qmp_capabilities')
 # Restart acceptance must distinguish a failed native boot from a failed edit.
 if mode in ('--resedit-restarted', '--resedit-system-restarted',
         '--resedit-system-control-restarted', '--resedit-self-restarted',
-        '--resedit-system-color-restarted', '--resedit-self-color-restarted',
+        '--resedit-system-color-restarted', '--resedit-system-layout-restarted', '--resedit-self-color-restarted',
         '--resedit-finder-icon-restarted', '--resedit-finder-menu-restarted'):
     try:
         await_restart_desktop()
@@ -2492,6 +2696,7 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         '--resedit-self-write', '--resedit-self-restarted',
         '--resedit-system-control', '--resedit-system-control-restarted',
         '--resedit-system-color-write', '--resedit-system-color-restarted',
+        '--resedit-system-layout-write', '--resedit-system-layout-restarted',
         '--resedit-self-color-write', '--resedit-self-color-restarted',
         '--resedit-finder-icon-write', '--resedit-finder-icon-restarted',
         '--resedit-finder-menu-write', '--resedit-finder-menu-restarted'):
@@ -2511,6 +2716,8 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
             verify_finder_context_label(FINDER_RENAME_PROBE, 'resedit-finder-context-label')
         if mode == '--resedit-system-restarted':
             verify_native_system_about_after_boot()
+        if mode in ('--resedit-system-layout-write', '--resedit-system-layout-restarted'):
+            verify_native_system_about_after_boot(layout_changed=mode.endswith('restarted'))
         if mode == '--resedit-system-color-restarted':
             verify_native_system_about_after_boot(SYSTEM_COLOR_PROBE)
         if mode == '--resedit-system-color-write':
@@ -2521,6 +2728,7 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         if mode in ('--resedit-restarted', '--resedit-system-restarted',
                 '--resedit-system-control-restarted', '--resedit-self-restarted',
                 '--resedit-system-color-write', '--resedit-system-color-restarted',
+                '--resedit-system-layout-write', '--resedit-system-layout-restarted',
                 '--resedit-self-color-restarted', '--resedit-finder-icon-restarted', '--resedit-finder-menu-restarted'):
             xy = wait_for_recognized('resedit-boot-applications',
                 boot_volume_applications)
@@ -2629,10 +2837,19 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         target = 'System' if mode in ('--resedit-system-about',
             '--resedit-system-write', '--resedit-system-restarted',
             '--resedit-system-control', '--resedit-system-control-restarted',
-            '--resedit-system-color-write', '--resedit-system-color-restarted') else 'Finder'
+            '--resedit-system-color-write', '--resedit-system-color-restarted',
+            '--resedit-system-layout-write', '--resedit-system-layout-restarted') else 'Finder'
         target_xy = find_in_system_chooser(target)
         resedit_stage(f'select installed {target} in the native chooser')
         double_click(*target_xy)
+        if mode == '--resedit-system-layout-write':
+            verify_system_layout_write()
+            shutdown_after_save()
+            raise SystemExit(0)
+        if mode == '--resedit-system-layout-restarted':
+            open_system_layout_editor(True,"resedit-system-layout-after-boot")
+            resedit_stage("Native System About list geometry and stable DLOG ID verified after clean boot")
+            raise SystemExit(0)
         if mode == '--resedit-system-color-write':
             verify_system_color_write()
             shutdown_after_save()

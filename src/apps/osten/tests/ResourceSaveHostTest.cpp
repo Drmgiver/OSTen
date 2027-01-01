@@ -62,6 +62,15 @@ TestLayoutDocuments()
         {"dialog.control.ok.action", "dialog.accept"}
     };
     assert(OSTenValidateLayoutDocument(original, key));
+    std::map<std::string, std::string> edits;
+    assert(OSTenStageLayoutEdit(original, edits, "name.geometry", "10,15,200,33"));
+    assert(edits.empty());
+    assert(OSTenStageLayoutEdit(original, edits, "name.geometry", "22,15,212,33"));
+    assert(OSTenStageLayoutEdit(original, edits, "name.geometry", "22,15,212,33"));
+    assert(OSTenStageLayoutEdit(original, edits, "name.geometry", "10,15,200,33"));
+    assert(!OSTenStageLayoutEdit(original, edits, "name.geometry", "31,15,221,33"));
+    assert(edits.size() == 1 && edits.at("name.geometry") == "22,15,212,33");
+
     const auto reject = [&](const std::string& field, const std::string& value) {
         auto changed = original;
         changed[field] = value;

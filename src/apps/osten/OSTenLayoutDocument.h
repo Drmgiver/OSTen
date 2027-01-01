@@ -27,6 +27,23 @@ OSTenParseLayoutFrame(const std::string& value, float& l, float& t,
         && std::isfinite(b) && r > l && b > t;
 }
 
+// Multiple controls may intentionally alias one resource. Only changed
+// values are staged; two contradictory changes to the same key must not
+// depend on iteration order. The caller may reload and make one edit.
+inline bool
+OSTenStageLayoutEdit(const std::map<std::string, std::string>& original,
+    std::map<std::string, std::string>& edits, const std::string& key,
+    const std::string& value)
+{
+    const auto old = original.find(key);
+    if (old != original.end() ? old->second == value : value.empty())
+        return true;
+    const auto existing = edits.find(key);
+    if (existing != edits.end()) return existing->second == value;
+    edits.emplace(key, value);
+    return true;
+}
+
 // The visual editor must never silently omit an invalid resource and then
 // publish a shorter control list. The ordinary property editor remains
 // available to repair the original fields.
