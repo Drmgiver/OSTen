@@ -214,21 +214,28 @@ def wait_for_screen(name, predicate, attempts=6):
 
 
 def chooser_geometry(image, directory=None):
-    x, y = locate_text(image, 'Resource Editor: Open', exact=True)
-    # The title anchors OSTen's native chooser chrome. Read its two
-    # headings as separate lines so rules, icons, and dates cannot
-    # distract OCR or let a background Finder window qualify.
+    title_x, title_y = locate_text(image, 'Resource Editor: Open', exact=True)
+    # The initial centered panel's title OCR can include its handle, shifting
+    # the apparent first word 33 pixels left. Find the headings themselves
+    # instead of deriving their narrow crops from that unstable word center.
+    # Require exact separate column labels on the same baseline, with the
+    # observed native spacing. This also excludes the underlying Finder list.
+    header = (max(0, title_x - 15), max(0, title_y + 65),
+        min(width, title_x + 340), min(height, title_y + 88))
+    name_x, name_y = locate_text(image, 'Name', exact=True, box=header, layout='7')
+    modified_x, modified_y = locate_text(image, 'Modified', exact=True,
+        box=header, layout='7')
+    if not (0 <= name_x - title_x <= 55
+            and 253 <= modified_x - name_x <= 269
+            and abs(name_y - modified_y) <= 3):
+        raise RuntimeError('Native file panel headings do not match column geometry')
+
+    # Canonical navigation anchor from the stable column label, not OCR of
+    # the decoration. Retain the proven row/breadcrumb offsets.
+    x, y = name_x - 12, modified_y - 80
     def area(left, top, right, bottom):
         return (max(0, x + left), max(0, y + top),
             min(width, x + right), min(height, y + bottom))
-
-    # Exclude the sort arrow and the first row, which moves while scrolling.
-    name = recognize(image, layout='7', box=area(-3, 72, 50, 87))
-    modified = recognize(image, layout='7', box=area(240, 72, 320, 87))
-    if normalized(name) != 'name' or normalized(modified) != 'modified':
-        raise RuntimeError(
-            f'Native file panel headings not found: {name.strip()!r}, '
-            f'{modified.strip()!r}')
 
     if directory is not None:
         breadcrumb = recognize(image, layout='7', box=area(-9, 38, 83, 64))
@@ -991,24 +998,23 @@ def test_system_control_route():
     """Host checks compare exact native input calls, not a fake VM pass."""
     from unittest.mock import patch
 
-    # Initial launch uses title-anchored geometry, not the whole-frame
-    # predicate. Simulate missing/foreign headings; all must fail before
-    # the code is permitted to press Escape on the chooser.
+    # Exercise title, exact column labels and geometry before dismissing any
+    # chooser. Use the actual centered-panel offset from run 53119267446.
     panel = Path("launch-panel.ppm")
-    title = (110, 60)
-    headings = {(107, 132, 160, 147): "Name",
-                (350, 132, 430, 147): "Modified"}
-    def panel_ocr(image, layout, box):
-        assert image == panel and layout == "7"
-        return headings[box]
+    headings = {"Resource Editor: Open": (416, 104), "Name": (461, 182),
+                "Modified": (722, 182)}
+    def panel_locate(image, label, exact, **kwargs):
+        assert image == panel and exact
+        if label != "Resource Editor: Open":
+            assert kwargs == {"box": (401, 169, 756, 192), "layout": "7"}
+        if label not in headings:
+            raise RuntimeError("missing exact label")
+        return headings[label]
     with patch.dict(globals(), {"width": 1280, "height": 800}), patch(
-            __name__ + ".locate_text", return_value=title) as locate, patch(
-            __name__ + ".recognize", side_effect=panel_ocr):
+            __name__ + ".locate_text", side_effect=panel_locate):
         assert verify_launch_chooser(panel) == panel
-        locate.assert_called_once_with(panel, "Resource Editor: Open", exact=True)
-        for box in headings:
-            original = headings[box]
-            headings[box] = "Size"
+        for label in tuple(headings):
+            original = headings.pop(label)
             try:
                 verify_launch_chooser(panel)
             except RuntimeError:
@@ -1016,14 +1022,14 @@ def test_system_control_route():
             else:
                 raise AssertionError("Unverified native chooser accepted")
             finally:
-                headings[box] = original
-        locate.side_effect = RuntimeError("no native title")
+                headings[label] = original
+        headings["Modified"] = (690, 182)
         try:
             verify_launch_chooser(panel)
         except RuntimeError:
             pass
         else:
-            raise AssertionError("Unverified title accepted")
+            raise AssertionError("Incorrect column geometry accepted")
 
     # Witnessed OCR text of each isolated menu row. Verify that all are
     # required and the click remains confined to the access command.
@@ -1899,6 +1905,48 @@ if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-boot-applications':
 
 if len(sys.argv) == 3 and sys.argv[1] == '--probe-resedit-shutdown':
     print(*shutdown_confirmation(Path(sys.argv[2])))
+    raise SystemExit(0)
+
+
+def test_native_chooser_frames():
+    """Replay real guest screenshots, never count this as a fresh VM run."""
+    import tempfile
+    from PIL import ImageDraw
+    from unittest.mock import patch
+    fixtures = Path(__file__).parent / 'fixtures'
+    launch = fixtures / 'chooser-launch-53119267446.png'
+    reopened = fixtures / 'chooser-reopened-52634784217.png'
+    system = fixtures / 'chooser-system-folder-52634784217.png'
+    manifest = fixtures / 'chooser-self-manifest-52634784217.png'
+    with patch.dict(globals(), {"width": 1280, "height": 800}):
+        assert verify_launch_chooser(launch) == launch
+        x, y = locate_chooser_target(reopened, 'System Folder', ('Applications',))
+        assert 150 <= x <= 250 and 250 <= y <= 320
+        _, _, rows = chooser_geometry(system, 'System Folder')
+        x, y = locate_chooser_row(system, rows, 'Resources', ('Fonts',))
+        assert 150 <= x <= 250 and 270 <= y <= 300
+        x, y = locate_self_catalog_target(manifest, 'ResourceEditor',
+            'Interface.ostr', 'ResourceIndex.osti')
+        assert 150 <= x <= 270 and 190 <= y <= 220
+        with tempfile.TemporaryDirectory() as directory:
+            rejected = Path(directory) / 'obscured.png'
+            for box in ((447, 175, 473, 188), (701, 175, 744, 188),
+                    (419, 92, 558, 110)):
+                with Image.open(launch) as source:
+                    frame = source.convert('RGB')
+                ImageDraw.Draw(frame).rectangle(box, fill=(216, 216, 216))
+                frame.save(rejected)
+                try:
+                    verify_launch_chooser(rejected)
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError(f'Obscured chooser accepted: {box}')
+    print('Native chooser screenshot replay and negative witnesses passed')
+
+
+if sys.argv[1:] == ['--test-native-chooser-frames']:
+    test_native_chooser_frames()
     raise SystemExit(0)
 
 

@@ -71,6 +71,9 @@ jobs:
       - name: Validate paired System control input path
         run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-system-control
 
+      - name: Replay native chooser screenshots before building
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-chooser-frames
+
       - name: Check out Haiku buildtools
         run: |
           git clone --depth 1 https://github.com/haiku/buildtools.git ../buildtools

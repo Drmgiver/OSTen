@@ -645,3 +645,24 @@ to pass and checks every route's provenance, matching image digest, screenshots 
 serial evidence. Failed runs preserve per-route diagnostics and report
 native failure-stage annotations. This is a CI acceleration, not a
 relaxation of any user-facing compliance requirement.
+
+Run 53119267446 verified the parallel image distribution and evidence
+aggregation: seven routes received the same raw digest and the boot route
+passed. The aggregate correctly rejected six failed edit routes. All six
+stopped before any edits at the initial Open chooser; SHA-verified combined
+artifact 18395045549 shows the Name and Modified headings on screen.
+Whole-frame OCR located the title at (416,104) because it included the
+title handle, shifting the old narrow heading crops to the left. The actual
+headers were (461,182) and (722,182). The recognizer now locates the two
+exact column words within a title-relative header strip, verifies spacing
+and baseline, and derives the navigation anchor from the actual headings.
+It does not accept approximate labels or fall back to blind input.
+
+Four lossless, real guest screenshot fixtures cover the failed centered
+launch panel and the previously successful reopened, System Folder and
+ResEdit self-manifest choosers. CI now replays these before the expensive
+build, including rejection of obscured title or column labels. The new
+recognizer was also replayed against the six failed launch panels and
+previous successful navigation frames. These are host screenshot replays,
+not fresh VM acceptance; the unlocked COLR Save and reboot still require
+new guest evidence.
