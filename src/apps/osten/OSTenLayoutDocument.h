@@ -38,6 +38,19 @@ OSTenIconLabelBaseline(float top, float height, float requested,
         height - std::max(hitBelow, std::max(labelBelow, editorBelow))));
 }
 
+// Map the owner's logical fallback icon geometry to its current artwork
+// bounds. Clamp to prevent malformed/custom coordinates from painting
+// outside that artwork; the default extent gives an exact 1:1 mapping.
+inline float
+OSTenIconPartCoordinate(float logical, float referenceExtent, float extent)
+{
+    if (!std::isfinite(logical) || !std::isfinite(referenceExtent)
+        || !std::isfinite(extent) || referenceExtent <= 0 || extent <= 0)
+        return 0;
+    return std::max(0.0f, std::min(referenceExtent, logical))
+        * (extent / referenceExtent);
+}
+
 // A presentation-only transform. Compute in double precision because an
 // owner can have large or negative resource coordinates. Do not modify
 // the original logical geometry merely to fit it on screen.

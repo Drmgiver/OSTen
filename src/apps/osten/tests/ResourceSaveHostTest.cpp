@@ -213,6 +213,14 @@ int main()
     TestPresentationText();
     TestLayoutViewport();
     // Drawing, delayed rename hit, and editor share this baseline.
+    assert(OSTenIconPartCoordinate(27, 40, 40) == 27);
+    assert(OSTenIconPartCoordinate(8, 37, 37) == 8);
+    assert(OSTenIconPartCoordinate(27, 40, 80) == 54);
+    assert(OSTenIconPartCoordinate(8, 37, 74) == 16);
+    assert(OSTenIconPartCoordinate(-5, 40, 80) == 0);
+    assert(OSTenIconPartCoordinate(8192, 40, 80) == 80);
+    assert(OSTenIconPartCoordinate(12, 0, 80) == 0);
+    assert(OSTenIconPartCoordinate(NAN, 40, 80) == 0);
     assert(OSTenIconLabelBaseline(8, 80, 65, 5, 3, 8) == 73);
     assert(OSTenIconLabelBaseline(8, 80, 55, 5, 3, 8) == 63);
     assert(OSTenIconLabelBaseline(8, 54, 65, 5, 3, 8) == 54);

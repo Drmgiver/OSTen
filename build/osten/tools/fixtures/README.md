@@ -84,3 +84,11 @@ with Pillow and Tesseract installed. Passing the replay is not a new VM pass.
   12 pixels, Fit exposed the full window/control, Next selected the exact
   stable control and Actual Size retained its persisted logical frame.
   Lossless replay and stock/fit/selection negative tests.
+
+- `native-finder-fallback-document.png`: lossless actual Applications
+  icon-view frame from run 53278076808 (Finder ICON job 165001050426,
+  combined artifact 18459505989, verification commit
+  9c8800e8c2377f32b7f3b6ae69b1959d4943a7d6). The reference crop
+  (228,105)-(258,141) is the second fallback document, with the stock
+  paper outline, fold and four text lines. The replay rejects altered
+  lines; the live route checks exact stock geometry before List view.

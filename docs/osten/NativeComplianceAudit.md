@@ -908,3 +908,27 @@ WLAY entries expose the Notices button divider endpoints. Host
 catalog/consumer validation is in place; native customized geometry
 has not yet been verified. The staged catalog contains 1,293 entries
 (Finder 235, System 323, ResourceEditor 735).
+
+### January 2 — Finder fallback icon and popup-tab artwork geometry
+
+Thirty-five additional Finder resources move fallback document and
+folder shape parts, line endpoints, popup-tab roundness/highlight/title
+position, and desktop selection-label padding/ascent/descent into the
+indexed catalog. The artwork uses logical 40 x 37 coordinates, scales
+to the configured icon bounds and clamps out-of-range coordinates.
+The original stroke/fill colors and stable keys remain untouched; at
+stock dimensions the mapping is exactly the previous pixel geometry.
+The tab radius is bounded by its current width/height and title and
+highlight positions cannot escape their tab.
+
+A new stock guest gate on the existing Finder ICON route locates the
+complete real fallback document silhouette in the actual Applications
+window before switching to List. The pixel reference is a lossless
+frame from verified run 53278076808, and a negative replay changes
+the document lines to prove it rejects altered art. The portable
+geometry test checks identity, scaling and invalid-coordinate clamping.
+This does not yet prove the edited geometry after a native Save/reboot;
+that remains an explicit acceptance gap.
+
+The staged catalog contains 1,328 entries (Finder 270, System 323,
+ResourceEditor 735).

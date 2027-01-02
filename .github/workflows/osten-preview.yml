@@ -80,6 +80,9 @@ jobs:
       - name: Replay actual native Finder View menu ordering
         run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-finder-menu-frame
 
+      - name: Replay actual native Finder fallback document geometry
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-finder-fallback-frame
+
       - name: Replay native System About list geometry
         run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-system-layout-frame
 

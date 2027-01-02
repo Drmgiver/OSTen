@@ -1456,72 +1456,70 @@ private:
         return true;
     }
 
-	// Classic Finder folders use a clear tab, a pale face, and a narrow
-	// shaded edge so the shape stays readable at the small icon size.
-	void _DrawFolderIcon(BRect rect)
-	{
-		BRect body(rect.left + 2, rect.top + 8, rect.right - 1,
-			rect.bottom - 2);
-		BRect tab(rect.left + 3, rect.top + 3, rect.left + 20,
-			rect.top + 11);
+    // The fallback artwork is built from editable geometry in the same
+    // logical 40 x 37 coordinate system as the stock icon. Map to the
+    // owner's selected artwork bounds; clamp coordinates to avoid painting
+    // over adjacent icons. The stock transform is exactly 1:1.
+    static BPoint IconPoint(BRect icon, BPoint point)
+    {
+        return BPoint(icon.left + OSTenIconPartCoordinate(point.x, 40, icon.Width()),
+            icon.top + OSTenIconPartCoordinate(point.y, 37, icon.Height()));
+    }
 
-		SetHighColor(OSTenFinderResources().Color("color.fallback_icons.highcolor.01", rgb_color{41, 88, 148, 255}));
-		FillRect(body);
-		FillRect(tab);
+    static BRect IconPart(BRect icon, BRect part)
+    {
+        const BPoint start = IconPoint(icon, part.LeftTop());
+        const BPoint end = IconPoint(icon, part.RightBottom());
+        return BRect(start, end);
+    }
 
-		SetHighColor(OSTenFinderResources().Color("color.fallback_icons.highcolor.02", rgb_color{90, 159, 225, 255}));
-		FillRect(BRect(rect.left + 4, rect.top + 10, rect.right - 3,
-			rect.bottom - 4));
-		FillRect(BRect(rect.left + 5, rect.top + 5, rect.left + 18,
-			rect.top + 9));
+    void _DrawFolderIcon(BRect rect)
+    {
+        const OSTenResourceCatalog& ui = OSTenFinderResources();
+        SetHighColor(ui.Color("color.fallback_icons.highcolor.01", rgb_color{41, 88, 148, 255}));
+        FillRect(IconPart(rect, ui.Rect("layout.fallback.folder.body", BRect(2, 8, 39, 35))));
+        FillRect(IconPart(rect, ui.Rect("layout.fallback.folder.tab", BRect(3, 3, 20, 11))));
+        SetHighColor(ui.Color("color.fallback_icons.highcolor.02", rgb_color{90, 159, 225, 255}));
+        FillRect(IconPart(rect, ui.Rect("layout.fallback.folder.face", BRect(4, 10, 37, 33))));
+        FillRect(IconPart(rect, ui.Rect("layout.fallback.folder.tab_face", BRect(5, 5, 18, 9))));
+        SetHighColor(ui.Color("color.fallback_icons.highcolor.03", rgb_color{205, 235, 255, 255}));
+        FillRect(IconPart(rect, ui.Rect("layout.fallback.folder.highlight", BRect(5, 11, 35, 13))));
+        SetHighColor(ui.Color("color.fallback_icons.highcolor.04", rgb_color{141, 195, 247, 255}));
+        FillRect(IconPart(rect, ui.Rect("layout.fallback.folder.front", BRect(5, 14, 35, 30))));
+        SetHighColor(ui.Color("color.fallback_icons.highcolor.05", rgb_color{66, 134, 210, 255}));
+        FillRect(IconPart(rect, ui.Rect("layout.fallback.folder.right_shadow", BRect(35, 13, 37, 33))));
+        FillRect(IconPart(rect, ui.Rect("layout.fallback.folder.bottom_shadow", BRect(4, 32, 37, 33))));
+        SetHighColor(ui.Color("color.fallback_icons.highcolor.06", rgb_color{55, 107, 176, 255}));
+        StrokeLine(IconPoint(rect, ui.Point("layout.fallback.folder.tab_seam.start", BPoint(4, 9))),
+            IconPoint(rect, ui.Point("layout.fallback.folder.tab_seam.end", BPoint(19, 9))));
+        StrokeLine(IconPoint(rect, ui.Point("layout.fallback.folder.face_seam.start", BPoint(20, 10))),
+            IconPoint(rect, ui.Point("layout.fallback.folder.face_seam.end", BPoint(37, 10))));
+    }
 
-		SetHighColor(OSTenFinderResources().Color("color.fallback_icons.highcolor.03", rgb_color{205, 235, 255, 255}));
-		FillRect(BRect(rect.left + 5, rect.top + 11, rect.right - 5,
-			rect.top + 13));
-		SetHighColor(OSTenFinderResources().Color("color.fallback_icons.highcolor.04", rgb_color{141, 195, 247, 255}));
-		FillRect(BRect(rect.left + 5, rect.top + 14, rect.right - 5,
-			rect.bottom - 7));
-		SetHighColor(OSTenFinderResources().Color("color.fallback_icons.highcolor.05", rgb_color{66, 134, 210, 255}));
-		FillRect(BRect(rect.right - 5, rect.top + 13, rect.right - 3,
-			rect.bottom - 4));
-		FillRect(BRect(rect.left + 4, rect.bottom - 5, rect.right - 3,
-			rect.bottom - 4));
-
-		SetHighColor(OSTenFinderResources().Color("color.fallback_icons.highcolor.06", rgb_color{55, 107, 176, 255}));
-		StrokeLine(BPoint(rect.left + 4, rect.top + 9),
-			BPoint(rect.left + 19, rect.top + 9));
-		StrokeLine(BPoint(rect.left + 20, rect.top + 10),
-			BPoint(rect.right - 3, rect.top + 10));
-	}
-
-	// A folded-corner paper icon is the neutral Macintosh document symbol.
-	void _DrawFileIcon(BRect rect)
-	{
-		SetHighColor(OSTenFinderResources().Color("color.fallback_icons.highcolor.07", rgb_color{48, 42, 31, 255}));
-		FillRect(BRect(rect.left + 6, rect.top + 1, rect.right - 5,
-			rect.bottom - 1));
-		SetHighColor(OSTenFinderResources().Color("color.fallback_icons.highcolor.08", rgb_color{249, 247, 237, 255}));
-		FillRect(BRect(rect.left + 8, rect.top + 3, rect.right - 7,
-			rect.bottom - 3));
-		SetHighColor(OSTenFinderResources().Color("color.fallback_icons.highcolor.09", rgb_color{207, 202, 186, 255}));
-		FillRect(BRect(rect.right - 13, rect.top + 3, rect.right - 8,
-			rect.top + 8));
-		SetHighColor(OSTenFinderResources().Color("color.fallback_icons.highcolor.10", rgb_color{48, 42, 31, 255}));
-		StrokeLine(BPoint(rect.right - 13, rect.top + 3),
-			BPoint(rect.right - 13, rect.top + 8));
-		StrokeLine(BPoint(rect.right - 13, rect.top + 8),
-			BPoint(rect.right - 8, rect.top + 8));
-
-		SetHighColor(OSTenFinderResources().Color("color.fallback_icons.highcolor.11", rgb_color{139, 133, 117, 255}));
-		StrokeLine(BPoint(rect.left + 11, rect.top + 13),
-			BPoint(rect.right - 11, rect.top + 13));
-		StrokeLine(BPoint(rect.left + 11, rect.top + 18),
-			BPoint(rect.right - 11, rect.top + 18));
-		StrokeLine(BPoint(rect.left + 11, rect.top + 23),
-			BPoint(rect.right - 13, rect.top + 23));
-		StrokeLine(BPoint(rect.left + 11, rect.top + 28),
-			BPoint(rect.right - 11, rect.top + 28));
-	}
+    void _DrawFileIcon(BRect rect)
+    {
+        const OSTenResourceCatalog& ui = OSTenFinderResources();
+        SetHighColor(ui.Color("color.fallback_icons.highcolor.07", rgb_color{48, 42, 31, 255}));
+        FillRect(IconPart(rect, ui.Rect("layout.fallback.document.outline", BRect(6, 1, 35, 36))));
+        SetHighColor(ui.Color("color.fallback_icons.highcolor.08", rgb_color{249, 247, 237, 255}));
+        FillRect(IconPart(rect, ui.Rect("layout.fallback.document.paper", BRect(8, 3, 33, 34))));
+        SetHighColor(ui.Color("color.fallback_icons.highcolor.09", rgb_color{207, 202, 186, 255}));
+        FillRect(IconPart(rect, ui.Rect("layout.fallback.document.fold", BRect(27, 3, 32, 8))));
+        SetHighColor(ui.Color("color.fallback_icons.highcolor.10", rgb_color{48, 42, 31, 255}));
+        StrokeLine(IconPoint(rect, ui.Point("layout.fallback.document.fold_left.start", BPoint(27, 3))),
+            IconPoint(rect, ui.Point("layout.fallback.document.fold_left.end", BPoint(27, 8))));
+        StrokeLine(IconPoint(rect, ui.Point("layout.fallback.document.fold_bottom.start", BPoint(27, 8))),
+            IconPoint(rect, ui.Point("layout.fallback.document.fold_bottom.end", BPoint(32, 8))));
+        SetHighColor(ui.Color("color.fallback_icons.highcolor.11", rgb_color{139, 133, 117, 255}));
+        StrokeLine(IconPoint(rect, ui.Point("layout.fallback.document.line_1.start", BPoint(11, 13))),
+            IconPoint(rect, ui.Point("layout.fallback.document.line_1.end", BPoint(29, 13))));
+        StrokeLine(IconPoint(rect, ui.Point("layout.fallback.document.line_2.start", BPoint(11, 18))),
+            IconPoint(rect, ui.Point("layout.fallback.document.line_2.end", BPoint(29, 18))));
+        StrokeLine(IconPoint(rect, ui.Point("layout.fallback.document.line_3.start", BPoint(11, 23))),
+            IconPoint(rect, ui.Point("layout.fallback.document.line_3.end", BPoint(27, 23))));
+        StrokeLine(IconPoint(rect, ui.Point("layout.fallback.document.line_4.start", BPoint(11, 28))),
+            IconPoint(rect, ui.Point("layout.fallback.document.line_4.end", BPoint(29, 28))));
+    }
 
 private:
 	entry_ref				fDirectory;
@@ -1629,20 +1627,34 @@ public:
 
 	void Draw(BRect update) override
 	{
-		BRect r = Bounds();
-		SetHighColor(OSTenFinderResources().Color("color.popup_tab.highcolor.01", rgb_color{215, 215, 215, 255}));
-		FillRoundRect(r, 6, 6);
-		FillRect(BRect(r.left, r.top + 6, r.right, r.bottom));
-		SetHighColor(OSTenFinderResources().Color("color.popup_tab.highcolor.02", rgb_color{40, 40, 40, 255}));
-		StrokeLine(BPoint(r.left, r.bottom), BPoint(r.left, r.top + 6));
-		StrokeArc(BRect(r.left, r.top, r.left + 12, r.top + 12), 90, 90);
-		StrokeLine(BPoint(r.left + 6, r.top), BPoint(r.right - 6, r.top));
-		StrokeArc(BRect(r.right - 12, r.top, r.right, r.top + 12), 0, 90);
-		StrokeLine(BPoint(r.right, r.top + 6), r.RightBottom());
-		SetHighColor(OSTenFinderResources().Color("color.popup_tab.highcolor.03", rgb_color{255, 255, 255, 255}));
-		StrokeLine(BPoint(2, r.bottom - 1), BPoint(2, 7));
-		SetHighColor(OSTenFinderResources().Color("color.popup_tab.highcolor.04", rgb_color{45, 45, 45, 255}));
-		DrawString(fTitle.String(), BPoint(7, 13));
+        BRect r = Bounds();
+        const OSTenResourceCatalog& ui = OSTenFinderResources();
+        const float radius = std::min(ui.Number("layout.popup_tab.corner_radius", 6, 0, 32),
+            std::min(r.Width(), r.Height()) / 2);
+        const float diameter = radius * 2;
+        SetHighColor(ui.Color("color.popup_tab.highcolor.01", rgb_color{215, 215, 215, 255}));
+        if (radius > 0)
+            FillRoundRect(r, radius, radius);
+        FillRect(BRect(r.left, r.top + radius, r.right, r.bottom));
+        SetHighColor(ui.Color("color.popup_tab.highcolor.02", rgb_color{40, 40, 40, 255}));
+        StrokeLine(BPoint(r.left, r.bottom), BPoint(r.left, r.top + radius));
+        if (radius > 0)
+            StrokeArc(BRect(r.left, r.top, r.left + diameter, r.top + diameter), 90, 90);
+        StrokeLine(BPoint(r.left + radius, r.top), BPoint(r.right - radius, r.top));
+        if (radius > 0)
+            StrokeArc(BRect(r.right - diameter, r.top, r.right, r.top + diameter), 0, 90);
+        StrokeLine(BPoint(r.right, r.top + radius), r.RightBottom());
+        SetHighColor(ui.Color("color.popup_tab.highcolor.03", rgb_color{255, 255, 255, 255}));
+        const float shineX = r.left + std::min(r.Width(), ui.Number("layout.popup_tab.highlight_x", 2, 0, 64));
+        const float shineBottom = std::max(r.top, r.bottom
+            - ui.Number("layout.popup_tab.highlight_bottom_inset", 1, 0, 32));
+        const float shineTop = std::min(shineBottom, r.top
+            + ui.Number("layout.popup_tab.highlight_top", 7, 0, 40));
+        StrokeLine(BPoint(shineX, shineBottom), BPoint(shineX, shineTop));
+        SetHighColor(ui.Color("color.popup_tab.highcolor.04", rgb_color{45, 45, 45, 255}));
+        const BPoint title = ui.Point("layout.popup_tab.title_at", BPoint(7, 13));
+        DrawString(fTitle.String(), BPoint(r.left + std::max(0.0f, std::min(r.Width(), title.x)),
+            r.top + std::max(0.0f, std::min(r.Height(), title.y))));
 	}
 
 	void MouseDown(BPoint where) override
@@ -2373,7 +2385,10 @@ private:
 		float x = hitRect.left + (hitRect.Width() - width) / 2;
 		float y = hitRect.bottom
             - OSTenFinderResources().Number("desktop.label.bottom_inset", 8, 0, 72);
-		BRect labelRect(x - 3, y - 13, x + width + 3, y + 3);
+		const float padding = OSTenFinderResources().Number("desktop.label.padding_x", 3, 0, 32);
+        const float ascent = OSTenFinderResources().Number("desktop.label.ascent", 13, 1, 48);
+        const float descent = OSTenFinderResources().Number("desktop.label.descent", 3, 0, 32);
+        BRect labelRect(x - padding, y - ascent, x + width + padding, y + descent);
 		if (selected) {
 			SetHighColor(OSTenFinderResources().Color("color.desktop.highcolor.01", rgb_color{0, 0, 128, 255}));
 			FillRect(labelRect);

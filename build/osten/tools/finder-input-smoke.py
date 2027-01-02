@@ -1709,6 +1709,54 @@ def exact_pixel_block(image, box, expected):
         raise RuntimeError(f"Unexpected artwork pixels at {box}: {actual[:9]}")
 
 
+def native_finder_fallback_document(image):
+    # A genuine previous VM frame of Finder's Applications icon view.
+    # Find the entire stock paper/fold/line silhouette, not just a color.
+    fixture = Path(__file__).with_name("fixtures") / "native-finder-fallback-document.png"
+    with Image.open(fixture) as source:
+        reference = source.convert("RGB").crop((228,105,258,141)).tobytes()
+    with Image.open(image) as source:
+        rgb = source.convert("RGB")
+        pixels = rgb.load()
+        found = []
+        # Search the foreground Applications folder's possible icon area;
+        # the exact shape survives window movement, not custom artwork.
+        for y in range(65, min(300, rgb.height-36)):
+            for x in range(65, min(700, rgb.width-30)):
+                if pixels[x,y] != (48,42,31) or pixels[x+29,y] != (48,42,31):
+                    continue
+                if rgb.crop((x,y,x+30,y+36)).tobytes() == reference:
+                    found.append((x,y))
+    if not found:
+        raise RuntimeError("Stock Finder fallback document geometry not rendered")
+    return found
+
+
+def test_native_finder_fallback_frame():
+    import tempfile
+    fixture = Path(__file__).with_name("fixtures") / "native-finder-fallback-document.png"
+    found = native_finder_fallback_document(fixture)
+    assert (228,105) in found
+    with tempfile.TemporaryDirectory() as directory, Image.open(fixture) as original:
+        changed = original.convert("RGB")
+        for x,y in found:
+            changed.putpixel((x+10,y+12),(249,247,237))
+        path = Path(directory) / "changed.png"
+        changed.save(path)
+        try:
+            native_finder_fallback_document(path)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Altered document lines accepted as stock")
+    print("Native Finder fallback document geometry replay: PASS")
+
+
+if sys.argv[1:] == ["--test-native-finder-fallback-frame"]:
+    test_native_finder_fallback_frame()
+    raise SystemExit(0)
+
+
 def native_finder_icon(image, changed):
     # Assert the real desktop label and unchanged surrounding artwork;
     # neither the pixel editor nor a red pixel anywhere else qualifies.
@@ -2935,6 +2983,11 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         resedit_stage('open the active Finder View menu')
         applications = wait_for_screen('resedit-applications',
             lambda content: 'applications' in normalized(content))
+        if mode == '--resedit-finder-icon-write':
+            # Before switching to List, witness the real fallback icon
+            # in the unmodified native Finder Applications window.
+            wait_for_recognized('resedit-finder-fallback-document-stock',
+                native_finder_fallback_document)
         view_x, view_y = locate_text(applications, 'View', min_top=0,
             max_top=35, exact=True)
         click(view_x, view_y)
