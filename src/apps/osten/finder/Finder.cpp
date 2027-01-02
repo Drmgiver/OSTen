@@ -117,6 +117,19 @@ FinderListLeft(int32 depth)
 }
 
 
+// The disclosure marks stay inside the same horizontal hit strip
+// used by MouseDown, and within the current row even for custom sizes.
+static BPoint
+FinderDisclosurePoint(const char* key, BPoint fallback, float left, BRect cell)
+{
+    const BPoint local = OSTenFinderResources().Point(key, fallback);
+    const float hitWidth = OSTenFinderResources().Number(
+        "layout.list.arrow_hit_width", 17, 1, 64);
+    return BPoint(left + OSTenClampLocalCoordinate(local.x, hitWidth),
+        cell.top + OSTenClampLocalCoordinate(local.y, cell.Height()));
+}
+
+
 static const char*
 FinderDesktopItemLabel(bool disk)
 {
@@ -903,8 +916,14 @@ private:
 		if (fListMode) {
 			float left = FinderListLeft(item.depth)
                 + OSTenFinderResources().Number("layout.list.rename_offset", 35, 0, 100);
-			editor.Set(left, item.cell.top + 1,
-				std::min(Bounds().right - 8, left + 195), item.cell.bottom);
+            const float right = std::max(Bounds().left + 1,
+                Bounds().right - OSTenFinderResources().Number(
+                    "layout.list.rename_right_inset", 8, 0, 64));
+            left = std::max(Bounds().left, std::min(right - 1, left));
+            editor.Set(left, item.cell.top + std::min(item.cell.Height() - 1,
+                    OSTenFinderResources().Number("layout.list.rename_top_inset", 1, 0, 48)),
+                std::min(right, left + OSTenFinderResources().Number(
+                    "layout.list.rename_width", 195, 1, 1024)), item.cell.bottom);
 		} else {
 			const float baseline = FinderIconLabelBaseline(item.cell);
 			editor.Set(item.cell.left - kIconRenameEditorSide,
@@ -1218,22 +1237,29 @@ private:
 		if (item.isDirectory) {
 			SetHighColor(item.selected ? OSTenFinderResources().Color("color.list_item.selected_arrow", rgb_color{255, 255, 255, 255})
                 : OSTenFinderResources().Color("color.list_item.arrow", rgb_color{50, 50, 50, 255}));
-			if (item.expanded)
-				FillTriangle(BPoint(left, item.cell.top + 8),
-					BPoint(left + 9, item.cell.top + 8),
-					BPoint(left + 4, item.cell.top + 15));
-			else
-				FillTriangle(BPoint(left + 2, item.cell.top + 5),
-					BPoint(left + 9, item.cell.top + 10),
-					BPoint(left + 2, item.cell.top + 15));
-		}
-		BRect icon(left + 16, item.cell.top + 3,
-			left + 33, item.cell.top + 20);
-		if (item.isDirectory) {
-			if (!_DrawArtworkIcon(icon, kFolderIcon))
-				_DrawFolderIcon(icon);
-		} else
-			_DrawFileIcon(icon);
+            if (item.expanded)
+                FillTriangle(
+                    FinderDisclosurePoint("layout.list.disclosure.open.a", BPoint(0, 8), left, item.cell),
+                    FinderDisclosurePoint("layout.list.disclosure.open.b", BPoint(9, 8), left, item.cell),
+                    FinderDisclosurePoint("layout.list.disclosure.open.c", BPoint(4, 15), left, item.cell));
+            else
+                FillTriangle(
+                    FinderDisclosurePoint("layout.list.disclosure.closed.a", BPoint(2, 5), left, item.cell),
+                    FinderDisclosurePoint("layout.list.disclosure.closed.b", BPoint(9, 10), left, item.cell),
+                    FinderDisclosurePoint("layout.list.disclosure.closed.c", BPoint(2, 15), left, item.cell));
+        }
+        BRect icon = OSTenFinderResources().Rect("layout.list.icon_frame",
+            BRect(16, 3, 33, 20));
+        icon.top = OSTenClampLocalCoordinate(icon.top, item.cell.Height());
+        icon.bottom = OSTenClampLocalCoordinate(icon.bottom, item.cell.Height());
+        icon.OffsetBy(left, item.cell.top);
+        if (icon.Width() > 0 && icon.Height() > 0) {
+            if (item.isDirectory) {
+                if (!_DrawArtworkIcon(icon, kFolderIcon))
+                    _DrawFolderIcon(icon);
+            } else
+                _DrawFileIcon(icon);
+        }
 		SetHighColor(item.selected ? OSTenFinderResources().Color("color.list_item.selected_text", rgb_color{255, 255, 255, 255})
             : OSTenFinderResources().Color("color.list_item.text", rgb_color{0, 0, 0, 255}));
 		const float baseline = item.cell.top
@@ -1242,7 +1268,8 @@ private:
             + OSTenFinderResources().Number("layout.list.name_offset", 37, 0, 100);
 		BString name(item.name);
 		TruncateString(&name, B_TRUNCATE_END,
-			std::max(0.0f, _ListBoundary(1) - nameLeft - 5));
+			std::max(0.0f, _ListBoundary(1) - nameLeft
+                - OSTenFinderResources().Number("layout.list.name_trailing_inset", 5, 0, 64)));
 		if (fRenameEditor == NULL || fRenameIndex < 0
 			|| &item != &fItems[fRenameIndex])
 			DrawString(name.String(), BPoint(nameLeft, baseline));
@@ -1267,10 +1294,12 @@ private:
             : OSTenFinderResources().String("label.list.document", "Document"));
 		const BString values[] = {date, size, kind};
 		for (int32 i = 1; i < 4; i++) {
-			float x = _ListBoundary(i) + 6;
+			float x = _ListBoundary(i) + OSTenFinderResources().Number(
+                "layout.list.value_leading_inset", 6, 0, 64);
 			BString display(values[i - 1]);
 			TruncateString(&display, B_TRUNCATE_END,
-				std::max(0.0f, _ListBoundary(i + 1) - x - 4));
+				std::max(0.0f, _ListBoundary(i + 1) - x
+                    - OSTenFinderResources().Number("layout.list.value_trailing_inset", 4, 0, 64)));
 			DrawString(display.String(), BPoint(x, baseline));
 		}
 	}

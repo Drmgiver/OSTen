@@ -1709,6 +1709,27 @@ def exact_pixel_block(image, box, expected):
         raise RuntimeError(f"Unexpected artwork pixels at {box}: {actual[:9]}")
 
 
+def native_finder_list_artwork(image):
+    # Both independent Finder menu routes reach the same stock Applications
+    # list. Require the document artwork at both row-relative placements,
+    # including its exact border and the white margin before the label.
+    ink, paper = (48,42,31), (255,255,255)
+    with Image.open(image) as source:
+        pixels = source.convert("RGB")
+        for top in (115, 138):
+            for x, y in ((114,top),(126,top),(114,top+16),(126,top+16)):
+                if pixels.getpixel((x,y)) != ink:
+                    raise RuntimeError("Native Finder list document border moved")
+            for y in range(top-1,top+18):
+                if pixels.getpixel((113,y)) != paper or pixels.getpixel((127,y)) != paper:
+                    raise RuntimeError("Native Finder list document margin changed")
+            for x in range(114,127):
+                if (pixels.getpixel((x,top-1)) != paper
+                        or pixels.getpixel((x,top+17)) != paper):
+                    raise RuntimeError("Native Finder list document height changed")
+    return True
+
+
 def native_finder_fallback_document(image):
     # A genuine previous VM frame of Finder's Applications icon view.
     # Find the entire stock paper/fold/line silhouette, not just a color.
@@ -3175,6 +3196,8 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
             'name' in normalized(content) and (
                 'datemodified' in normalized(content)
                 or 'sizekind' in normalized(content)))
+        if mode in ("--resedit-finder-menu-write", "--resedit-finder-menu-restarted"):
+            native_finder_list_artwork(apps)
         # Unlike the two-line icon label, this row has the full title on
         # one baseline. Never open a partial label such as "Editor".
         x, y = locate_text(apps, 'Resource Editor', exact=True)

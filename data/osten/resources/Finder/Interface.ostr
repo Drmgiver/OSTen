@@ -287,3 +287,18 @@ desktop.label.padding_x=3
 desktop.label.ascent=13
 desktop.label.descent=3
 layout.popup_tab.title_at=7,13
+
+# Finder list disclosure, artwork, text and inline rename geometry.
+layout.list.disclosure.open.a=0,8
+layout.list.disclosure.open.b=9,8
+layout.list.disclosure.open.c=4,15
+layout.list.disclosure.closed.a=2,5
+layout.list.disclosure.closed.b=9,10
+layout.list.disclosure.closed.c=2,15
+layout.list.icon_frame=16,3,33,20
+layout.list.name_trailing_inset=5
+layout.list.value_leading_inset=6
+layout.list.value_trailing_inset=4
+layout.list.rename_right_inset=8
+layout.list.rename_top_inset=1
+layout.list.rename_width=195

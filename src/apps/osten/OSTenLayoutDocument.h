@@ -38,6 +38,15 @@ OSTenIconLabelBaseline(float top, float height, float requested,
         height - std::max(hitBelow, std::max(labelBelow, editorBelow))));
 }
 
+// Clamp a local drawing coordinate to its own hit area or row.
+inline float
+OSTenClampLocalCoordinate(float value, float extent)
+{
+    if (!std::isfinite(value) || !std::isfinite(extent) || extent <= 0)
+        return 0;
+    return std::max(0.0f, std::min(value, extent));
+}
+
 // Map the owner's logical fallback icon geometry to its current artwork
 // bounds. Clamp to prevent malformed/custom coordinates from painting
 // outside that artwork; the default extent gives an exact 1:1 mapping.

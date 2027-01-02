@@ -548,6 +548,38 @@ def validate_layout_canvas_defaults() -> None:
     print("ResourceEditor: 15 indexed Layout Canvas defaults checked")
 
 
+def validate_finder_list_defaults() -> None:
+    """Disclosure geometry is routed through a helper, not literal accessors."""
+    values = parse_manifest(BASE / "Finder" / "Interface.ostr")
+    index = parse_index(BASE / "Finder" / "ResourceIndex.osti")
+    source = (ROOT / "src/apps/osten/finder/Finder.cpp").read_text(encoding="utf-8")
+    for state in ("open", "closed"):
+        for vertex in ("a", "b", "c"):
+            key = f"layout.list.disclosure.{state}.{vertex}"
+            check(key in index and index[key][1] == "WLAY",
+                  f"Finder list: missing indexed vertex {key}")
+            try:
+                x, y = map(float, values.get(key, "").split(","))
+                valid = 0 <= x <= float(values["layout.list.arrow_hit_width"]) and (
+                    0 <= y < float(values["layout.list.row_height"]))
+            except (KeyError, ValueError):
+                valid = False
+            check(valid, f"Finder list: vertex outside stock hit strip or row: {key}")
+            check(f'FinderDisclosurePoint("{key}"' in source,
+                  f"Finder list: vertex has no drawing consumer: {key}")
+    key = "layout.list.icon_frame"
+    check(key in index and index[key][1] == "WLAY", "Finder list: icon frame not indexed")
+    try:
+        l, t, r, b = map(float, values.get(key, "").split(","))
+        valid = 0 <= l < r <= 8192 and 0 <= t < b < float(values["layout.list.row_height"])
+    except (KeyError, ValueError):
+        valid = False
+    check(valid, "Finder list: invalid icon frame")
+    check(len(re.findall(r'Number\(\s*"layout\.list\.arrow_hit_width",\s*17,\s*1,\s*64\)', source)) == 2,
+          "Finder list: disclosure drawing and hit strip must share the index key")
+    print("Finder: indexed disclosure vertices, icon frame and shared hit geometry checked")
+
+
 def validate_switcher_defaults() -> None:
     values = parse_manifest(BASE / "System" / "Interface.ostr")
     index = parse_index(BASE / "System" / "ResourceIndex.osti")
@@ -626,6 +658,7 @@ def main() -> int:
     check_editor_bindings()
     validate_pixel_canvas_defaults()
     validate_layout_canvas_defaults()
+    validate_finder_list_defaults()
     check_editor_status_resources()
     validate_composed_dialog("Finder", "dialog.rename")
     validate_composed_dialog("Finder", "dialog.info")
