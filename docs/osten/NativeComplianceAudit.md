@@ -932,3 +932,24 @@ that remains an explicit acceptance gap.
 
 The staged catalog contains 1,328 entries (Finder 270, System 323,
 ResourceEditor 735).
+
+
+### January 2 — About memory meters and native app names
+
+Eight additional indexed resources expose names of Finder/System in the
+live running-app list, symmetric divider inset, independent application
+and physical-memory meter fill insets, and the app meter's minimum
+visible fill. These names are display data, not app signatures or team
+identities. The meters retain their original scaling against physical
+memory and peak resident usage respectively. A portable shared bound
+prevents positive fill geometry from crossing the enclosing border even
+with a short custom meter; stock endpoint rounding and the zero-row
+behavior are retained. Host tests cover stock, customized, tiny and
+malformed values. The native DLOG guest route now also validates both
+actual meter frames, continuous live fill and exact vertical insets,
+without expecting a fixed live memory fraction; the replay rejects an
+altered fill pixel. The previous scaled layout drag, logical conversion,
+Revert and Actual Size were independently verified on the real guest
+in run 53290040108. Changed meter resources still need native round-trip
+coverage. The staged catalog contains 1,336 entries (Finder 270, System
+331, ResourceEditor 735).

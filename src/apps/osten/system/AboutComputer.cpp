@@ -27,6 +27,7 @@
 #include "OSTenResources.h"
 #include "OSTenPresentationText.h"
 #include "OSTenDialogLayout.h"
+#include "OSTenLayoutDocument.h"
 #include "OSTenAboutWordmark.h"
 
 
@@ -174,10 +175,10 @@ RunningApplications()
         ApplicationUsage usage;
         usage.team = team.team;
         if (strcmp(app.signature, "application/x-vnd.OSTen-Finder") == 0)
-            usage.name = "Finder";
+            usage.name = OSTenSystemResources().String("about.app_name.finder", "Finder");
         else if (strcmp(app.signature,
                 "application/x-vnd.OSTen-System") == 0) {
-            usage.name = "OSTen System";
+            usage.name = OSTenSystemResources().String("about.app_name.system", "OSTen System");
         } else if (app.ref.name != NULL && app.ref.name[0] != '\0')
             usage.name = app.ref.name;
         else
@@ -223,8 +224,10 @@ public:
         owner->SetHighColor(IsSelected() ? kPaleBlue : kWhite);
         owner->FillRect(frame);
         owner->SetHighColor(kBorder);
-        owner->StrokeLine(BPoint(frame.left, frame.bottom),
-            BPoint(frame.right, frame.bottom));
+        const float dividerInset = std::min(frame.Width() / 2,
+            OSTenSystemResources().Number("about.app_row.divider_inset", 0, 0, 512));
+        owner->StrokeLine(BPoint(frame.left + dividerInset, frame.bottom),
+            BPoint(frame.right - dividerInset, frame.bottom));
 
         owner->SetHighColor(kInk);
         BFont itemFont = OSTenSystemResources().Font(
@@ -254,13 +257,15 @@ public:
         owner->StrokeRect(bar);
         float fraction = fLargest > 0
             ? (float)((double)fBytes / (double)fLargest) : 0.0f;
-        if (fraction > 1)
-            fraction = 1;
-        if (fraction > 0) {
-            float width = std::max(1.0f, fraction * (bar.Width() - 2.0f));
+        OSTenMeterFill fill;
+        if (OSTenMemoryMeterFill(bar.Width(), bar.Height(),
+                OSTenSystemResources().Number("about.app_row.fill_inset_x", 1, 1, 64),
+                OSTenSystemResources().Number("about.app_row.fill_inset_y", 1, 1, 64),
+                fraction, OSTenSystemResources().Number("about.app_row.fill_minimum", 1, 1, 64),
+                true, fill)) {
             owner->SetHighColor(kBlue);
-            owner->FillRect(BRect(bar.left + 1, bar.top + 1,
-                bar.left + width, bar.bottom - 1));
+            owner->FillRect(BRect(bar.left + fill.left, bar.top + fill.top,
+                bar.left + fill.right, bar.top + fill.bottom));
         }
 
         BString memory = FormatMemory(fBytes);
@@ -409,9 +414,15 @@ public:
         StrokeRect(usageBar);
         if (installed > 0) {
             float usedFraction = (float)((double)inUse / (double)installed);
-            SetHighColor(kBlue);
-            FillRect(BRect(usageBar.left + 1, usageBar.top + 1,
-                usageBar.left + 1 + (usageBar.Width() - 2) * usedFraction, usageBar.bottom - 1));
+            OSTenMeterFill fill;
+            if (OSTenMemoryMeterFill(usageBar.Width(), usageBar.Height(),
+                    OSTenSystemResources().Number("about.memory_bar.fill_inset_x", 1, 1, 64),
+                    OSTenSystemResources().Number("about.memory_bar.fill_inset_y", 1, 1, 64),
+                    usedFraction, 1, false, fill)) {
+                SetHighColor(kBlue);
+                FillRect(BRect(usageBar.left + fill.left, usageBar.top + fill.top,
+                    usageBar.left + fill.right, usageBar.top + fill.bottom));
+            }
         }
 
         SetHighColor(kMuted);

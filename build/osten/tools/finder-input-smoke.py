@@ -2100,11 +2100,36 @@ LAYOUT_EDITOR_READY = "Control frames loaded from the application's resources"
 LAYOUT_EDITOR_SAVED = "Layout saved. Restart the application to reload"
 
 
+def native_system_memory_meters(image, changed):
+    # The ratios vary with live RAM and app use. Assert the stable stock
+    # frame, interior inset, continuous fill, and exact row translation,
+    # never a fixed amount of installed or resident memory.
+    dx = SYSTEM_LAYOUT_SHIFT if changed else 0
+    ink, accent, paper = (155,155,155), (74,113,167), (255,255,255)
+    with Image.open(image) as source:
+        pixels = source.convert("RGB")
+        for l,t,r,b in ((165,292,705,310),(506+dx,387,594+dx,398)):
+            require_rgb_patch(image,(l,t,r+1,t+1),ink)
+            require_rgb_patch(image,(l,b,r+1,b+1),ink)
+            require_rgb_patch(image,(l,t+1,l+1,b),ink)
+            require_rgb_patch(image,(r,t+1,r+1,b),ink)
+            first = [pixels.getpixel((x,t+1)) for x in range(l+1,r)]
+            if accent not in first or any(c not in (accent,paper) for c in first):
+                raise RuntimeError("Missing native memory meter fill")
+            if first != sorted(first, key=lambda c: c == paper):
+                raise RuntimeError("Non-contiguous native memory meter fill")
+            for y in range(t+2,b):
+                if [pixels.getpixel((x,y)) for x in range(l+1,r)] != first:
+                    raise RuntimeError("Memory meter fill has changed vertical inset")
+    return True
+
+
 def native_system_about_layout(image, changed):
     # The source window remains stock. Its app list is moved +12px in
     # X only; check independently both left/right borders, the white
     # interior, old/new exterior, unchanged header and the actual list.
     native_system_about_color(image, SYSTEM_COLOR_DEFAULT)
+    native_system_memory_meters(image, changed)
     require_menu_label(image, "Running Applications", (164, 344, 310, 364))
     dx = SYSTEM_LAYOUT_SHIFT if changed else 0
     for top in (399, 519, 568):
@@ -2381,6 +2406,17 @@ def test_native_system_layout_frame():
     # Replay a translation of only the real list's rectangle. This is a
     # recognition test and is not a native GUI or persisted change claim.
     with tempfile.TemporaryDirectory() as d,Image.open(fixture) as original:
+        malformed=original.copy()
+        # One altered row's top fill pixel must not pass as stock.
+        malformed.putpixel((507,388),(255,255,255))
+        negative=Path(d)/"meter-gap.png"
+        malformed.save(negative)
+        try:
+            native_system_memory_meters(negative,False)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Altered meter inset accepted as stock")
         probe=Path(d)/"layout-shift.png"
         shifted=original.copy()
         shifted.paste(SYSTEM_COLOR_DEFAULT,(162,374,704,580))

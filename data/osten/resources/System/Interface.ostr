@@ -362,3 +362,11 @@ diagnostics.tray.result_format={result})
 
 notification.divider.start=0,5
 notification.divider.end=0,21
+about.app_name.finder=Finder
+about.app_name.system=OSTen System
+about.app_row.divider_inset=0
+about.app_row.fill_inset_x=1
+about.app_row.fill_inset_y=1
+about.app_row.fill_minimum=1
+about.memory_bar.fill_inset_x=1
+about.memory_bar.fill_inset_y=1

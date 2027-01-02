@@ -51,6 +51,32 @@ OSTenIconPartCoordinate(float logical, float referenceExtent, float extent)
         * (extent / referenceExtent);
 }
 
+// A bounded relative fill rectangle for System's About memory meters.
+// Preserve the original physical-meter inclusive endpoint and the app
+// row's exclusive-style endpoint, including its minimum visible pixel.
+struct OSTenMeterFill {
+    float left, top, right, bottom;
+};
+
+inline bool
+OSTenMemoryMeterFill(float width, float height, float insetX, float insetY,
+    float fraction, float minimum, bool appRow, OSTenMeterFill& result)
+{
+    if (!std::isfinite(width) || !std::isfinite(height)
+        || !std::isfinite(insetX) || !std::isfinite(insetY)
+        || !std::isfinite(fraction) || !std::isfinite(minimum)
+        || width < 2 || height < 2 || (appRow && fraction <= 0))
+        return false;
+    insetX = std::max(1.0f, std::min(width / 2, insetX));
+    insetY = std::max(1.0f, std::min(height / 2, insetY));
+    fraction = std::max(0.0f, std::min(1.0f, fraction));
+    const float extent = width - 2 * insetX;
+    const float span = std::max(std::max(0.0f, minimum - 1),
+        fraction * extent - (appRow ? 1.0f : 0.0f));
+    result = {insetX, insetY, insetX + std::min(extent, span), height - insetY};
+    return true;
+}
+
 // A presentation-only transform. Compute in double precision because an
 // owner can have large or negative resource coordinates. Do not modify
 // the original logical geometry merely to fit it on screen.

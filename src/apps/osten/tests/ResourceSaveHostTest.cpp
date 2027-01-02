@@ -212,6 +212,20 @@ int main()
 {
     TestPresentationText();
     TestLayoutViewport();
+    OSTenMeterFill meter;
+    assert(OSTenMemoryMeterFill(88, 11, 1, 1, 1, 1, true, meter));
+    assert(meter.left == 1 && meter.right == 86 && meter.top == 1 && meter.bottom == 10);
+    assert(OSTenMemoryMeterFill(440, 18, 1, 1, .5f, 1, false, meter));
+    assert(meter.left == 1 && meter.right == 220 && meter.top == 1 && meter.bottom == 17);
+    assert(OSTenMemoryMeterFill(88, 11, 3, 2, .5f, 4, true, meter));
+    assert(meter.left == 3 && meter.right == 43 && meter.top == 2 && meter.bottom == 9);
+    assert(OSTenMemoryMeterFill(88, 11, 3, 2, .001f, 4, true, meter));
+    assert(meter.right == 6);
+    assert(OSTenMemoryMeterFill(3, 3, 64, 64, 2, 64, true, meter));
+    assert(meter.left == 1.5f && meter.right == 1.5f && meter.top == 1.5f && meter.bottom == 1.5f);
+    assert(!OSTenMemoryMeterFill(1, 3, 1, 1, 1, 1, false, meter));
+    assert(!OSTenMemoryMeterFill(88, 11, 1, 1, 0, 1, true, meter));
+    assert(!OSTenMemoryMeterFill(88, 11, NAN, 1, 1, 1, true, meter));
     // Drawing, delayed rename hit, and editor share this baseline.
     assert(OSTenIconPartCoordinate(27, 40, 40) == 27);
     assert(OSTenIconPartCoordinate(8, 37, 37) == 8);

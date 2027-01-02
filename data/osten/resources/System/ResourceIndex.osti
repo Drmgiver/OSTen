@@ -323,3 +323,11 @@ OSTEN-RESOURCE-INDEX/1
 0xb1be62e3|TEXT|diagnostics.tray.result_format|diagnostics.tray.result_format|0|0
 0x7004b1ac|WLAY|notification.divider.start|notification.divider.start|0|0
 0xf9ff4995|WLAY|notification.divider.end|notification.divider.end|0|0
+0x57ab853a|TEXT|about.app_name.finder|about.app_name.finder|0|0
+0x40f9d327|TEXT|about.app_name.system|about.app_name.system|0|0
+0xa0d39d04|NUMB|about.app_row.divider_inset|about.app_row.divider_inset|0|0
+0x0b4443ad|NUMB|about.app_row.fill_inset_x|about.app_row.fill_inset_x|0|0
+0x0a44421a|NUMB|about.app_row.fill_inset_y|about.app_row.fill_inset_y|0|0
+0xa3291af3|NUMB|about.app_row.fill_minimum|about.app_row.fill_minimum|0|0
+0x81d29500|NUMB|about.memory_bar.fill_inset_x|about.memory_bar.fill_inset_x|0|0
+0x82d29693|NUMB|about.memory_bar.fill_inset_y|about.memory_bar.fill_inset_y|0|0
