@@ -953,3 +953,30 @@ Revert and Actual Size were independently verified on the real guest
 in run 53290040108. Changed meter resources still need native round-trip
 coverage. The staged catalog contains 1,336 entries (Finder 270, System
 331, ResourceEditor 735).
+
+### January 2 — Native numeric edit acceptance
+
+The Finder fallback geometry regression passed all eleven independent
+native routes in preview run 53303071573 at draft head
+502c996bc8d2b969377f955b166481128e0b724b. The actual Applications
+icon-view frame contains the entire stock fallback document silhouette
+at (228,105); its prior lossless reference was matched independently.
+This confirms stock geometry, not a changed fallback shape.
+
+The next independent System NUMB route proves an actual numeric resource
+round trip rather than counting exposed keys. It opens
+`about.memory_bar.fill_inset_y` (stable ID 82d29693) in the installed
+NUMB group, reads 1, types 5, verifies locked Save denial, closes and
+reopens the unchanged original, intentionally unlocks through Finder,
+and saves 5. Save reloads the committed manifest. A clean native
+shutdown and independent writable-overlay boot must show five-pixel
+vertical insets on the physical memory meter while the app meter, list
+geometry, title, paper and other labels remain stock. The fill length
+is live data and must be contiguous, not a fixed memory percentage.
+The same numeric entry and persisted value must then reopen under its
+original stable ID. The aggregate requires all twelve separate guest
+routes and matching provenance manifests; no existing gate is removed.
+Host screenshot replay proves the stock and expected changed inset
+can be distinguished, including rejection of an out-of-band fill pixel.
+The changed replay is not a native edit. Native numeric acceptance is
+pending. The catalog remains at 1,336 entries.

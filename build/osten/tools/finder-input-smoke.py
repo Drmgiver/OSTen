@@ -2100,7 +2100,7 @@ LAYOUT_EDITOR_READY = "Control frames loaded from the application's resources"
 LAYOUT_EDITOR_SAVED = "Layout saved. Restart the application to reload"
 
 
-def native_system_memory_meters(image, changed):
+def native_system_memory_meters(image, changed, memory_inset=1):
     # The ratios vary with live RAM and app use. Assert the stable stock
     # frame, interior inset, continuous fill, and exact row translation,
     # never a fixed amount of installed or resident memory.
@@ -2108,28 +2108,29 @@ def native_system_memory_meters(image, changed):
     ink, accent, paper = (155,155,155), (74,113,167), (255,255,255)
     with Image.open(image) as source:
         pixels = source.convert("RGB")
-        for l,t,r,b in ((165,292,705,310),(506+dx,387,594+dx,398)):
+        for l,t,r,b,inset in ((165,292,705,310,memory_inset),(506+dx,387,594+dx,398,1)):
             require_rgb_patch(image,(l,t,r+1,t+1),ink)
             require_rgb_patch(image,(l,b,r+1,b+1),ink)
             require_rgb_patch(image,(l,t+1,l+1,b),ink)
             require_rgb_patch(image,(r,t+1,r+1,b),ink)
-            first = [pixels.getpixel((x,t+1)) for x in range(l+1,r)]
+            first = [pixels.getpixel((x,t+inset)) for x in range(l+1,r)]
             if accent not in first or any(c not in (accent,paper) for c in first):
                 raise RuntimeError("Missing native memory meter fill")
             if first != sorted(first, key=lambda c: c == paper):
                 raise RuntimeError("Non-contiguous native memory meter fill")
-            for y in range(t+2,b):
-                if [pixels.getpixel((x,y)) for x in range(l+1,r)] != first:
+            for y in range(t+1,b):
+                expected = first if t+inset <= y <= b-inset else [paper]*(r-l-1)
+                if [pixels.getpixel((x,y)) for x in range(l+1,r)] != expected:
                     raise RuntimeError("Memory meter fill has changed vertical inset")
     return True
 
 
-def native_system_about_layout(image, changed):
+def native_system_about_layout(image, changed, memory_inset=1):
     # The source window remains stock. Its app list is moved +12px in
     # X only; check independently both left/right borders, the white
     # interior, old/new exterior, unchanged header and the actual list.
     native_system_about_color(image, SYSTEM_COLOR_DEFAULT)
-    native_system_memory_meters(image, changed)
+    native_system_memory_meters(image, changed, memory_inset)
     require_menu_label(image, "Running Applications", (164, 344, 310, 364))
     dx = SYSTEM_LAYOUT_SHIFT if changed else 0
     for top in (399, 519, 568):
@@ -2352,6 +2353,120 @@ def open_system_layout_editor(changed,prefix):
     return wait_for_recognized(prefix+"-editor",lambda image:system_layout_editor(image,changed))
 
 
+SYSTEM_NUMBER_KEY = "about.memory_bar.fill_inset_y"
+SYSTEM_NUMBER_ID = "82d29693"
+SYSTEM_NUMBER_DEFAULT = "1"
+SYSTEM_NUMBER_CHANGED = "5"
+
+
+def system_number_editor(image, value, status=None):
+    # The property inspector is the same as INFO/TEXT, but the selected
+    # entry came from the exact NUMB list and stable identifier.
+    errors = []
+    for resample in (Image.Resampling.BICUBIC, Image.Resampling.NEAREST):
+        try:
+            result = finder_rename_editor(image, value, "System",
+                SYSTEM_NUMBER_KEY, value_resample=resample)
+            break
+        except RuntimeError as error:
+            errors.append(str(error))
+    else:
+        raise RuntimeError("; ".join(errors))
+    if status is not None:
+        actual = normalized(recognize(image, box=(83,654,1013,679), layout="7"))
+        if actual != normalized(status):
+            raise RuntimeError(f"Unexpected native numeric inspector status: {actual}")
+    return result
+
+
+def open_system_number_inspector(value, prefix):
+    types = wait_for_recognized(prefix+"-types",
+        lambda image: finder_catalog_geometry(image,"System") and image)
+    double_click(*find_finder_text_type(types,"System","NUMB"))
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-entries",lambda image:self_list_header(image,"NUMB"))
+    double_click(*find_system_color_row(prefix,SYSTEM_NUMBER_KEY,SYSTEM_NUMBER_ID,kind="NUMB"))
+    move_pointer(width-64,height//2)
+    return wait_for_recognized(prefix+"-editor",lambda image:system_number_editor(image,value))
+
+
+def type_system_number(value, prefix):
+    click(600,196)
+    key("alt-a")
+    for digit in value:
+        key(digit)
+    move_pointer(width-64,height//2)
+    return wait_for_recognized(prefix,lambda image:system_number_editor(image,value))
+
+
+def verify_system_number_write():
+    prefix="resedit-system-number"
+    resedit_stage("open native physical memory inset NUMB")
+    open_system_number_inspector(SYSTEM_NUMBER_DEFAULT,prefix+"-original")
+    _,save=type_system_number(SYSTEM_NUMBER_CHANGED,prefix+"-locked-typed")
+    click(*save)
+    move_pointer(width-64,height//2)
+    title,_=wait_for_recognized(prefix+"-denied",lambda image:system_number_editor(
+        image,SYSTEM_NUMBER_CHANGED,"Unlock the System Folder in Finder's Special menu first."))
+    # Close the unsaved inspector and reopen the exact row before unlocking.
+    click(76,title[1])
+    move_pointer(width-64,height//2)
+    def number_row(image):
+        self_list_header(image,"NUMB")
+        return self_visible_row(image,SYSTEM_NUMBER_KEY,SYSTEM_NUMBER_ID,kind="NUMB")
+    xy=wait_for_recognized(prefix+"-unchanged-list",number_row)
+    double_click(*xy)
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-unchanged",lambda image:
+        system_number_editor(image,SYSTEM_NUMBER_DEFAULT))
+    owner_unlock()
+    wait_for_recognized(prefix+"-unlocked",lambda image:
+        system_number_editor(image,SYSTEM_NUMBER_DEFAULT))
+    _,save=type_system_number(SYSTEM_NUMBER_CHANGED,prefix+"-owner-typed")
+    click(*save)
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-saved",lambda image:system_number_editor(
+        image,SYSTEM_NUMBER_CHANGED,"Saved. Restart the edited app."))
+    resedit_stage("native System NUMB saved; require cold boot readback")
+
+
+def test_native_system_number_frame():
+    # The real stock About frame provides all unchanged geometry. Transplant
+    # only the expected paper bands (not a claimed guest-edited frame).
+    import tempfile
+    fixture=Path(__file__).with_name("fixtures")/"system-color-stock-53145022636.png"
+    native_system_about_layout(fixture,False,1)
+    with tempfile.TemporaryDirectory() as directory, Image.open(fixture) as original:
+        changed=original.convert("RGB")
+        for y in list(range(293,297))+list(range(306,310)):
+            for x in range(166,705):
+                changed.putpixel((x,y),(255,255,255))
+        path=Path(directory)/"number.png"
+        changed.save(path)
+        native_system_about_layout(path,False,5)
+        for frame,inset in ((fixture,5),(path,1)):
+            try:
+                native_system_about_layout(frame,False,inset)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("Wrong physical meter inset passed")
+        changed.putpixel((167,293),(74,113,167))
+        changed.save(path)
+        try:
+            native_system_about_layout(path,False,5)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Out-of-band fill passed")
+    print("Native System NUMB meter replay: PASS")
+
+
+if sys.argv[1:]==["--test-native-system-number-frame"]:
+    test_native_system_number_frame()
+    raise SystemExit(0)
+
+
 def verify_system_layout_write():
     prefix="resedit-system-layout"
     open_system_layout_editor(False,prefix+"-original")
@@ -2523,7 +2638,7 @@ def native_system_menu_command(image, requested):
         max_top=target[3], box=target, layout="7")
 
 
-def verify_native_system_about_after_boot(color_expected=None, layout_changed=None):
+def verify_native_system_about_after_boot(color_expected=None, layout_changed=None, numeric_changed=None):
     resedit_stage('open System About command after independent boot')
     wait_for_recognized('resedit-system-after-boot-root', finder_special)
     click(43, 12)
@@ -2531,7 +2646,11 @@ def verify_native_system_about_after_boot(color_expected=None, layout_changed=No
         lambda image: native_system_menu_command(image, "About OSTen..."))
     click(*xy)
     move_pointer(width - 64, height // 2)
-    if layout_changed is not None:
+    if numeric_changed is not None:
+        resedit_stage("verify actual native About physical memory inset, unchanged app meter")
+        wait_for_recognized("resedit-system-number-native-"+("after-boot" if numeric_changed else "before-write"),
+            lambda image:native_system_about_layout(image,False,5 if numeric_changed else 1))
+    elif layout_changed is not None:
         resedit_stage("verify actual native About list geometry and unchanged neighboring labels")
         wait_for_recognized("resedit-system-layout-native-" + ("after-boot" if layout_changed else "before-write"),
             lambda image: native_system_about_layout(image,layout_changed))
@@ -2958,7 +3077,7 @@ command('qmp_capabilities')
 # Restart acceptance must distinguish a failed native boot from a failed edit.
 if mode in ('--resedit-restarted', '--resedit-system-restarted',
         '--resedit-system-control-restarted', '--resedit-self-restarted',
-        '--resedit-system-color-restarted', '--resedit-system-layout-restarted', '--resedit-self-color-restarted',
+        '--resedit-system-color-restarted', '--resedit-system-layout-restarted', '--resedit-system-number-restarted', '--resedit-self-color-restarted',
         '--resedit-finder-icon-restarted', '--resedit-finder-menu-restarted'):
     try:
         await_restart_desktop()
@@ -2978,6 +3097,7 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         '--resedit-system-control', '--resedit-system-control-restarted',
         '--resedit-system-color-write', '--resedit-system-color-restarted',
         '--resedit-system-layout-write', '--resedit-system-layout-restarted',
+        '--resedit-system-number-write', '--resedit-system-number-restarted',
         '--resedit-self-color-write', '--resedit-self-color-restarted',
         '--resedit-finder-icon-write', '--resedit-finder-icon-restarted',
         '--resedit-finder-menu-write', '--resedit-finder-menu-restarted'):
@@ -2999,6 +3119,8 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
             verify_native_system_about_after_boot()
         if mode in ('--resedit-system-layout-write', '--resedit-system-layout-restarted'):
             verify_native_system_about_after_boot(layout_changed=mode.endswith('restarted'))
+        if mode in ('--resedit-system-number-write','--resedit-system-number-restarted'):
+            verify_native_system_about_after_boot(numeric_changed=mode.endswith('restarted'))
         if mode == '--resedit-system-color-restarted':
             verify_native_system_about_after_boot(SYSTEM_COLOR_PROBE)
         if mode == '--resedit-system-color-write':
@@ -3010,6 +3132,7 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
                 '--resedit-system-control-restarted', '--resedit-self-restarted',
                 '--resedit-system-color-write', '--resedit-system-color-restarted',
                 '--resedit-system-layout-write', '--resedit-system-layout-restarted',
+                '--resedit-system-number-write', '--resedit-system-number-restarted',
                 '--resedit-self-color-restarted', '--resedit-finder-icon-restarted', '--resedit-finder-menu-restarted'):
             xy = wait_for_recognized('resedit-boot-applications',
                 boot_volume_applications)
@@ -3124,10 +3247,19 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
             '--resedit-system-write', '--resedit-system-restarted',
             '--resedit-system-control', '--resedit-system-control-restarted',
             '--resedit-system-color-write', '--resedit-system-color-restarted',
-            '--resedit-system-layout-write', '--resedit-system-layout-restarted') else 'Finder'
+            '--resedit-system-layout-write', '--resedit-system-layout-restarted',
+            '--resedit-system-number-write', '--resedit-system-number-restarted') else 'Finder'
         target_xy = find_in_system_chooser(target)
         resedit_stage(f'select installed {target} in the native chooser')
         double_click(*target_xy)
+        if mode == '--resedit-system-number-write':
+            verify_system_number_write()
+            shutdown_after_save()
+            raise SystemExit(0)
+        if mode == '--resedit-system-number-restarted':
+            open_system_number_inspector(SYSTEM_NUMBER_CHANGED,"resedit-system-number-after-boot")
+            resedit_stage("Native physical meter inset and stable NUMB ID verified after cold boot")
+            raise SystemExit(0)
         if mode == '--resedit-system-layout-write':
             verify_system_layout_write()
             shutdown_after_save(layout_changed=True)

@@ -52,6 +52,12 @@ if [ "${OSTEN_SYSTEM_LAYOUT:-0}" = 1 ]; then
         exit 2
     fi
 fi
+if [ "${OSTEN_SYSTEM_NUMBER:-0}" = 1 ]; then
+    if [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" != 1 ] || [ "${OSTEN_SYSTEM_CONTROL:-0}" = 1 ] || [ "${OSTEN_SYSTEM_COLOR:-0}" = 1 ] || [ "${OSTEN_SYSTEM_LAYOUT:-0}" = 1 ]; then
+        echo 'System numeric acceptance requires its own System write overlay' >&2
+        exit 2
+    fi
+fi
 if [ "${OSTEN_SYSTEM_CONTROL:-0}" = 1 ] && [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" != 1 ]; then
     echo 'System no-save control requires the System write test route' >&2
     exit 2
@@ -185,7 +191,11 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" =
                 test -s "$output/resedit-self-title-after-boot-editor.ppm"
             fi
         elif [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
-            if [ "${OSTEN_SYSTEM_LAYOUT:-0}" = 1 ]; then
+            if [ "${OSTEN_SYSTEM_NUMBER:-0}" = 1 ]; then
+                python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-number-restarted
+                test -s "$output/resedit-system-number-native-after-boot.ppm"
+                test -s "$output/resedit-system-number-after-boot-editor.ppm"
+            elif [ "${OSTEN_SYSTEM_LAYOUT:-0}" = 1 ]; then
                 python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-layout-restarted
                 test -s "$output/resedit-system-layout-native-after-boot.ppm"
                 test -s "$output/resedit-system-layout-after-boot-editor.ppm"
@@ -234,7 +244,13 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" =
                 test -s "$output/resedit-self-title-saved-reopened-editor.ppm"
             fi
         elif [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" = 1 ]; then
-            if [ "${OSTEN_SYSTEM_LAYOUT:-0}" = 1 ]; then
+            if [ "${OSTEN_SYSTEM_NUMBER:-0}" = 1 ]; then
+                python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-number-write
+                test -s "$output/resedit-system-number-native-before-write.ppm"
+                test -s "$output/resedit-system-number-denied.ppm"
+                test -s "$output/resedit-system-number-unchanged.ppm"
+                test -s "$output/resedit-system-number-saved.ppm"
+            elif [ "${OSTEN_SYSTEM_LAYOUT:-0}" = 1 ]; then
                 python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-layout-write
                 test -s "$output/resedit-system-layout-native-before-write.ppm"
                 test -s "$output/resedit-system-layout-denied.ppm"
