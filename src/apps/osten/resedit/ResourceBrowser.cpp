@@ -441,7 +441,8 @@ public:
         const std::vector<uint8>& source, const char* identifier)
         : BView(frame, identifier, B_FOLLOW_ALL, B_WILL_DRAW),
           fEntry(entry), fPixels(source), fScale(1),
-          fColor(1), fPainting(false), fDirty(false)
+          fColor((int)BrowserUI().Number("browser.pixel.initial_palette_slot",
+              1, 0, 15)), fPainting(false), fDirty(false)
     {
         // The Owner chooses the drawing area and scaling limits; the
         // editor uses the same saved values for rendering and hit-testing.
@@ -2010,9 +2011,15 @@ private:
         item.action = action;
         item.caption = fCaption->Text();
         const int32 current = fCanvas->Selected();
-        item.frame = BRect(25, 25, 175, 61);
-        if (current >= 0 && (size_t)current < fHandles.size())
-            item.frame.OffsetBy(20, 20);
+        item.frame = BrowserUI().Rect("browser.layout.new_control_frame",
+            BRect(25, 25, 175, 61));
+        if (current >= 0 && (size_t)current < fHandles.size()) {
+            const BPoint offset = BrowserUI().Point(
+                "browser.layout.new_control_offset", BPoint(20, 20));
+            item.frame.OffsetBy(OSTenBoundedLayoutOffset(item.frame.left,
+                item.frame.right, offset.x), OSTenBoundedLayoutOffset(item.frame.top,
+                item.frame.bottom, offset.y));
+        }
         const int32 next = current < 0 ? (int32)fHandles.size() : current + 1;
         fHandles.insert(fHandles.begin() + next, item);
         fCanvas->Select(next);

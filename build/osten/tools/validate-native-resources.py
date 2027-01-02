@@ -548,6 +548,42 @@ def validate_layout_canvas_defaults() -> None:
     print("ResourceEditor: 15 indexed Layout Canvas defaults checked")
 
 
+def validate_rectangle_preview_defaults() -> None:
+    values = parse_manifest(BASE / "ResourceEditor" / "Interface.ostr")
+    index = parse_index(BASE / "ResourceEditor" / "ResourceIndex.osti")
+    root = ROOT / "src/apps/osten/resedit"
+    editor = (root / "ResourceEditor.cpp").read_text(encoding="utf-8")
+    browser = (root / "ResourceBrowser.cpp").read_text(encoding="utf-8")
+    numbers = {
+        "editor.preview.border_inset": (0, 64),
+        "editor.preview.margin_x": (0, 4096),
+        "editor.preview.margin_y": (0, 4096),
+        "editor.preview.min_width": (1, 8192),
+        "editor.preview.min_height": (1, 8192),
+        "editor.preview.outline_width": (1, 32),
+        "browser.pixel.initial_palette_slot": (0, 15),
+    }
+    for key, (low, high) in numbers.items():
+        check(key in index and index[key][1] == "NUMB", f"Missing number {key}")
+        check(low <= float(values[key]) <= high, f"Out of range default {key}")
+    for key, count in (("browser.layout.new_control_frame", 4),
+                       ("browser.layout.new_control_offset", 2)):
+        check(key in index and index[key][1] == "WLAY", f"Missing layout {key}")
+        coords = [float(part) for part in values[key].split(",")]
+        check(len(coords) == count and all(-8192 <= x <= 8192 for x in coords),
+              f"Invalid geometry {key}")
+        if count == 4:
+            check(coords[2] > coords[0] and coords[3] > coords[1],
+                  f"Nonpositive new control {key}")
+    check("OSTenFitRectanglePreview(" in editor and
+          "fViewport.LogicalDelta(difference.x)" in editor and
+          "fProjectionValid" in editor and "if (fRect == fDragStart)" in editor,
+          "Inspector must share projected drawing and bounded drag, and ignore unchanged motion")
+    check(browser.count("OSTenBoundedLayoutOffset(item.frame.") == 2,
+          "New control offset must retain dimensions within manifest bounds")
+    print("ResourceEditor: 9 indexed rectangle preview and creation defaults checked")
+
+
 def validate_finder_list_defaults() -> None:
     """Disclosure geometry is routed through a helper, not literal accessors."""
     values = parse_manifest(BASE / "Finder" / "Interface.ostr")
@@ -658,6 +694,7 @@ def main() -> int:
     check_editor_bindings()
     validate_pixel_canvas_defaults()
     validate_layout_canvas_defaults()
+    validate_rectangle_preview_defaults()
     validate_finder_list_defaults()
     check_editor_status_resources()
     validate_composed_dialog("Finder", "dialog.rename")

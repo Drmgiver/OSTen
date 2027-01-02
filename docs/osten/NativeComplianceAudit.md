@@ -1003,3 +1003,28 @@ a changed border pixel was rejected. This is stock replay, not
 proof that an edited disclosure or list icon has been consumed
 in a new guest. The new candidate is staged separately until the
 numeric acceptance run completes.
+
+### January 2 — generic inspector presentation and creation defaults
+
+The independent System NUMB route reached the correct native resource list
+and stock memory meter, but stopped before editing: nearest-neighbor OCR
+read the NUMB heading as NUME. Lossless guest replay confirms bicubic
+recognition of the exact heading and rejection of other real resource
+types. The retry still requires exact key/ID, locked denial, save and cold
+boot consumption; numeric input itself requires exact signed/punctuated
+value rather than stripping characters. No successful numeric edit is
+claimed yet.
+
+The following staged ResEdit batch exposes the generic rectangle preview's
+border inset, two fitting margins, two minimum logical extents and outline
+width, plus the newly added control's initial frame and selection-relative
+offset, and the pixel editor's initial palette slot. The existing defaults
+remain unchanged. The portable fitting transform rejects nonpositive
+available dimensions, freezes during a drag, and clamps translation to
+manifest bounds without resizing the resource. Clicking without movement
+does not round or rewrite its coordinates. A new control's offset is
+bounded by the same coordinate rule. The complete candidate contains
+1,358 indexed resources (Finder 283, System 331, ResourceEditor 744).
+Native compilation and stock acceptance must follow the preceding Finder
+candidate; the altered preview and creation defaults are not yet natively
+verified as edited resources.

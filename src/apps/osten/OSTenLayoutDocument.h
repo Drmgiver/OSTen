@@ -125,6 +125,40 @@ OSTenFitLayoutViewport(double left, double top, double right, double bottom,
     return true;
 }
 
+// Preserve the generic inspector's historical minimum logical view and
+// asymmetric logical origin. Only the presentation is fitted.
+inline bool
+OSTenFitRectanglePreview(double left, double top, double right, double bottom,
+    double width, double height, double marginX, double marginY,
+    double minimumWidth, double minimumHeight, OSTenLayoutViewport& result)
+{
+    if (!std::isfinite(left) || !std::isfinite(top) || !std::isfinite(right)
+        || !std::isfinite(bottom) || !std::isfinite(minimumWidth)
+        || !std::isfinite(minimumHeight) || right <= left || bottom <= top
+        || minimumWidth <= 0 || minimumHeight <= 0)
+        return false;
+    const double minX = std::min(0.0, left);
+    const double minY = std::min(0.0, top);
+    const double extentX = std::max(minimumWidth,
+        std::max(right, right - left) - minX);
+    const double extentY = std::max(minimumHeight,
+        std::max(bottom, bottom - top) - minY);
+    return OSTenFitLayoutViewport(minX, minY, minX + extentX,
+        minY + extentY, width, height, marginX, marginY, result);
+}
+
+// A translated manifest frame must still fit the supported coordinate
+// range. Clamp the displacement, not its edges, to preserve dimensions.
+inline double
+OSTenBoundedLayoutOffset(double first, double last, double requested)
+{
+    if (!std::isfinite(first) || !std::isfinite(last)
+        || !std::isfinite(requested) || first < -8192 || last > 8192
+        || last <= first)
+        return 0;
+    return std::max(-8192 - first, std::min(8192 - last, requested));
+}
+
 // Multiple controls may intentionally alias one resource. Only changed
 // values are staged; two contradictory changes to the same key must not
 // depend on iteration order. The caller may reload and make one edit.

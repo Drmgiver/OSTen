@@ -19,6 +19,7 @@
 #include "OSTenMessages.h"
 #include "OSTenResources.h"
 #include "OSTenDialogLayout.h"
+#include "OSTenLayoutDocument.h"
 #include "OSTenResourceIndex.h"
 #include "OSTenResourceSave.h"
 #include "OSTenGlobalMenu.h"
@@ -122,7 +123,7 @@ class RectanglePreview : public BView {
 public:
     RectanglePreview(BRect frame)
         : BView(frame, "Resource layout preview", B_FOLLOW_ALL, B_WILL_DRAW),
-        fValid(false), fDragging(false), fScale(1)
+        fValid(false), fDragging(false), fProjectionValid(false)
     {
         SetViewColor(EditorResources().Color("editor.preview_background",
             rgb_color{245, 245, 242, 255}));
@@ -133,13 +134,17 @@ public:
         fValid = valid;
         fRect = value;
         fDragging = false;
+        fProjectionValid = false;
         Invalidate();
     }
 
     void Draw(BRect) override
     {
         SetHighColor(EditorResources().Color("editor.preview_border", rgb_color{210, 210, 210, 255}));
-        StrokeRect(Bounds().InsetByCopy(1, 1));
+        const float inset = std::min(EditorResources().Number(
+            "editor.preview.border_inset", 1, 0, 64),
+            std::max(0.0f, std::min(Bounds().Width(), Bounds().Height()) / 2));
+        StrokeRect(Bounds().InsetByCopy(inset, inset));
         if (!fValid) {
             SetHighColor(EditorResources().Color("editor.preview.hint_color",
                 rgb_color{70, 70, 70, 255}));
@@ -148,25 +153,25 @@ public:
                     EditorResources().Number("editor.preview.hint_y", 37, -8192, 8192)));
             return;
         }
-        float maxX = std::max(fRect.right, fRect.Width());
-        float maxY = std::max(fRect.bottom, fRect.Height());
-        float minX = std::min(0.0f, fRect.left);
-        float minY = std::min(0.0f, fRect.top);
-        float extentX = std::max(200.0f, maxX - minX);
-        float extentY = std::max(130.0f, maxY - minY);
-        fScale = std::min(1.0f, std::min(
-            (Bounds().Width() - 38) / extentX,
-            (Bounds().Height() - 44) / extentY));
-        fOrigin.Set(19 - minX * fScale, 22 - minY * fScale);
-        BRect visual(fOrigin.x + fRect.left * fScale,
-            fOrigin.y + fRect.top * fScale,
-            fOrigin.x + fRect.right * fScale,
-            fOrigin.y + fRect.bottom * fScale);
+        if (!fDragging) {
+            const OSTenResourceCatalog& ui = EditorResources();
+            fProjectionValid = OSTenFitRectanglePreview(fRect.left, fRect.top,
+                fRect.right, fRect.bottom, Bounds().Width(), Bounds().Height(),
+                ui.Number("editor.preview.margin_x", 19, 0, 4096),
+                ui.Number("editor.preview.margin_y", 22, 0, 4096),
+                ui.Number("editor.preview.min_width", 200, 1, 8192),
+                ui.Number("editor.preview.min_height", 130, 1, 8192), fViewport);
+        }
+        if (!fProjectionValid)
+            return;
+        BRect visual(fViewport.ScreenX(fRect.left), fViewport.ScreenY(fRect.top),
+            fViewport.ScreenX(fRect.right), fViewport.ScreenY(fRect.bottom));
         fHit = visual;
         SetHighColor(EditorResources().Color("editor.preview_fill", rgb_color{184, 208, 231, 255}));
         FillRect(visual);
         SetHighColor(EditorResources().Color("editor.preview_outline", rgb_color{27, 87, 150, 255}));
-        SetPenSize(2);
+        SetPenSize(EditorResources().Number("editor.preview.outline_width",
+            2, 1, 32));
         StrokeRect(visual);
         SetPenSize(1);
         SetHighColor(EditorResources().Color("editor.preview.drag_text_color",
@@ -182,10 +187,11 @@ public:
 
     void MouseDown(BPoint where) override
     {
-        if (!fValid || !fHit.Contains(where))
+        if (!fValid || !fProjectionValid || !fHit.Contains(where))
             return;
         fDragging = true;
         fMouse = where;
+        fDragStart = fRect;
         SetMouseEventMask(B_POINTER_EVENTS);
     }
 
@@ -193,13 +199,14 @@ public:
     {
         if (!fDragging)
             return;
-        // Only movement is editable in this first visual editor. Dimensions
-        // can be changed in the value field, using the same resource format.
+        // Freeze the view transform for the gesture. Use displacement
+        // from the original pointer, not successive rescaled differences.
         BPoint difference = where - fMouse;
-        if (fabsf(difference.x) < 1 && fabsf(difference.y) < 1)
-            return;
-        fRect.OffsetBy(difference.x / fScale, difference.y / fScale);
-        fMouse = where;
+        fRect = fDragStart;
+        fRect.OffsetBy(OSTenBoundedLayoutOffset(fDragStart.left,
+            fDragStart.right, fViewport.LogicalDelta(difference.x)),
+            OSTenBoundedLayoutOffset(fDragStart.top, fDragStart.bottom,
+                fViewport.LogicalDelta(difference.y)));
         Invalidate();
     }
 
@@ -208,6 +215,10 @@ public:
         if (!fDragging)
             return;
         fDragging = false;
+        fProjectionValid = false;
+        Invalidate();
+        if (fRect == fDragStart)
+            return;
         BMessage moved(kRectangleChanged);
         std::string value = RectangleText(fRect);
         moved.AddString("value", value.c_str());
@@ -218,10 +229,11 @@ private:
     BRect fRect;
     BRect fHit;
     BPoint fMouse;
-    BPoint fOrigin;
+    BRect fDragStart;
     bool fValid;
     bool fDragging;
-    float fScale;
+    bool fProjectionValid;
+    OSTenLayoutViewport fViewport;
 };
 
 // The classic property inspector is itself a composed, Owner-editable

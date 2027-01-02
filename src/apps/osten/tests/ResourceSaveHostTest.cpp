@@ -129,6 +129,35 @@ TestLayoutViewport()
 }
 
 static void
+TestRectanglePreview()
+{
+    OSTenLayoutViewport view{1, 0, 0};
+    // Verify the previous inspector's default margins and extent rules.
+    assert(OSTenFitRectanglePreview(25,25,175,61, 238,174,
+        19,22,200,130,view));
+    assert(view.scale == 1 && view.x == 19 && view.y == 22);
+    assert(view.ScreenX(25) == 44 && view.ScreenY(61) == 83);
+    assert(OSTenFitRectanglePreview(-100,-50,500,250, 238,174,
+        19,22,200,130,view));
+    // Legacy extent includes the width as well as the right edge.
+    assert(std::abs(view.scale - 200.0/700.0) < 1e-9);
+    assert(std::abs(view.ScreenX(-100)-19) < 1e-9);
+    assert(std::abs(view.ScreenY(-50)-22) < 1e-9);
+    assert(std::abs(view.LogicalDelta(12*view.scale)-12) < 1e-9);
+    assert(OSTenFitRectanglePreview(0,0,100,50, 140,100, 10,10,
+        240,160,view) && view.scale == 0.5);
+    const OSTenLayoutViewport saved = view;
+    assert(!OSTenFitRectanglePreview(0,0,100,50, 20,100,10,10,240,160,view));
+    assert(!OSTenFitRectanglePreview(0,0,100,50, 140,100,10,10,NAN,160,view));
+    assert(view.scale == saved.scale && view.x == saved.x && view.y == saved.y);
+    assert(OSTenBoundedLayoutOffset(25,175,20) == 20);
+    assert(OSTenBoundedLayoutOffset(8000,8190,20) == 2);
+    assert(OSTenBoundedLayoutOffset(-8190,-8000,-20) == -2);
+    assert(OSTenBoundedLayoutOffset(-8192,8192,20) == 0);
+    assert(OSTenBoundedLayoutOffset(25,175,NAN) == 0);
+}
+
+static void
 TestLayoutDocuments()
 {
     const std::string key = "dialog.controls";
@@ -212,6 +241,7 @@ int main()
 {
     TestPresentationText();
     TestLayoutViewport();
+    TestRectanglePreview();
     OSTenMeterFill meter;
     assert(OSTenMemoryMeterFill(88, 11, 1, 1, 1, 1, true, meter));
     assert(meter.left == 1 && meter.right == 86 && meter.top == 1 && meter.bottom == 10);
