@@ -379,14 +379,19 @@ public:
             "browser.entries.title_at", BPoint(75, 29));
         view->DrawString(fEntry.label.c_str(),
             BPoint(rect.left + title.x, rect.top + title.y));
-        char dimensions[80];
+        std::string dimensions = fEntry.type;
         if (fEntry.artwork) {
-            snprintf(dimensions, sizeof(dimensions), "%d x %d",
-                fEntry.width, fEntry.height);
-        } else
-            snprintf(dimensions, sizeof(dimensions), "%s",
-                fEntry.type.c_str());
-        const std::string description = std::string(dimensions)
+            const char* fallback = "{width} x {height}";
+            const std::map<std::string, std::string> tokens = {
+                {"width", std::to_string(fEntry.width)},
+                {"height", std::to_string(fEntry.height)}
+            };
+            if (!OSTenRenderPresentationText(ui.String(
+                    "browser.entries.dimensions", fallback), tokens, dimensions)
+                && !OSTenRenderPresentationText(fallback, tokens, dimensions))
+                dimensions = fEntry.type;
+        }
+        const std::string description = dimensions
             + ui.String(fEntry.artwork ? "browser.entries.rgba_suffix"
                 : "browser.entries.resource_suffix",
                 fEntry.artwork ? " RGBA artwork" : " resource");
@@ -859,12 +864,7 @@ public:
         if (fDetails != NULL) {
             struct stat st;
             const bool exists = stat(fEntry.path.c_str(), &st) == 0;
-            char bytes[64];
-            snprintf(bytes, sizeof(bytes), "%lld",
-                exists ? (long long)st.st_size : 0LL);
-            const std::string label = fEntry.type + "  |  "
-                + Leaf(fEntry.path) + "  |  " + bytes + " bytes";
-            fDetails->SetText(label.c_str());
+            _UpdateDetails(exists ? (long long)st.st_size : 0LL);
         }
         Show();
     }
@@ -976,18 +976,28 @@ private:
         if (ok && rename(name.data(), fEntry.path.c_str()) == 0) {
             _Report("browser.asset.saved",
                 "Asset replaced. Restart the edited application to reload.");
-            if (fDetails != NULL) {
-                char bytes[64];
-                snprintf(bytes, sizeof(bytes), "%lld",
-                    (long long)sourceMetadata.st_size);
-                const std::string label = fEntry.type + "  |  "
-                    + Leaf(fEntry.path) + "  |  " + bytes + " bytes";
-                fDetails->SetText(label.c_str());
-            }
+            _UpdateDetails((long long)sourceMetadata.st_size);
             return;
         }
         unlink(name.data());
         _Report("browser.asset.failed", "Unable to replace this asset.");
+    }
+
+    void _UpdateDetails(long long bytes)
+    {
+        if (fDetails == NULL)
+            return;
+        const char* fallback = "{type}  |  {filename}  |  {bytes} bytes";
+        const std::map<std::string, std::string> tokens = {
+            {"type", fEntry.type}, {"filename", Leaf(fEntry.path)},
+            {"bytes", std::to_string(bytes)}
+        };
+        std::string label;
+        if (!OSTenRenderPresentationText(BrowserUI().String(
+                "browser.asset.details_format", fallback), tokens, label)
+            && !OSTenRenderPresentationText(fallback, tokens, label))
+            label = fEntry.type;
+        fDetails->SetText(label.c_str());
     }
 
     ResourceEntry fEntry;

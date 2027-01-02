@@ -867,3 +867,17 @@ There are now 1,271 indexed entries: Finder 222, System 316, ResourceEditor
 percentage of every hardcoded interface path or native round trip.
 The separate explicit DLOG guest evidence and remaining work are
 recorded in NativeLayoutAcceptance.md.
+
+### January 1 late — ResEdit asset and artwork presentation
+
+Two more indexed TEXT resources expose the artwork dimensions
+`browser.entries.dimensions` and binary asset detail
+`browser.asset.details_format`. Defaults preserve the original display;
+the former retains the owner's separate artwork suffix and stable-ID
+format, while the latter uses identical formatting for initial load
+and successful replacement. The tokens are literal width/height,
+type/filename/bytes; a filename containing token-like characters is
+not expanded again. These are display resources, not editable numeric
+metadata, file names, or underlying resource identities. Native
+changed-template behavior remains to be verified. The catalog now
+contains 1,273 entries (Finder 222, System 316, ResourceEditor 735).

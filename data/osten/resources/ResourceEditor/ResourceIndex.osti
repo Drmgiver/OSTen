@@ -733,3 +733,5 @@ OSTEN-RESOURCE-INDEX/1
 0x06b2f20f|NUMB|browser.layout.control.next.default|browser.layout.control.next.default|0|0
 0x2df8f8d0|TEXT|browser.layout.control.next.action|browser.layout.control.next.action|0|0
 0x94e21348|TEXT|browser.pixel.heading|browser.pixel.heading|0|0
+0x5801ef17|TEXT|browser.entries.dimensions|browser.entries.dimensions|0|0
+0xe872fb3e|TEXT|browser.asset.details_format|browser.asset.details_format|0|0

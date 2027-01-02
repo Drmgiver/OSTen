@@ -93,3 +93,29 @@ desktop recognition failure and provides no evidence of a DLOG save
 defect. The exact failed jobs are rerun without resetting an individual
 guest or altering its overlay. No input, timeouts or correctness gates
 are relaxed for a stalled cold boot.
+
+## January 1 late native save/readback
+
+Exact draft 75b9ce8742d53bace2051f1764b4f60d5bbe854a, PR run
+53243192667, verification commit 62de7963dcbf381b6d2eab8dd95525467a4d39fa,
+raw SHA-256 b4d13eb58f7e020ef23163315d681cf178820ea195dff4a34c349c1016bd33be.
+The corrected Finder activation reached Owner unlock successfully.
+ResEdit then dragged the native apps rectangle twelve pixels right,
+saved under unlocked permissions, and Revert reloaded the translated
+rectangle from the installed manifest. Actual saved/readback frames
+are present. A second, separate use of the old disk double-click in
+the shutdown helper still landed inside the expanded DLOG window;
+the native File menu remained active. The shutdown helper now uses
+the same witnessed desktop patch, requires the translated readback
+frame (not merely a stock editor), and still requires the actual
+Finder menus, System shutdown dialog, guest-generated shutdown and
+independent cold boot. A lossless actual readback frame confirms the
+new precondition. The stock/translated frames are mutually rejected.
+Native About geometry after reboot and Fit/Actual Size are still
+unverified.
+
+Nine of eleven independent guest routes passed on this build.
+Finder MENU saved and shut down, but the separate cold boot stalled
+at the splash with identical disk counters (40,187,392 read and 63,488
+written) over thirty samples. It has passed on an earlier exact
+build. The new run retains all acceptance checks.

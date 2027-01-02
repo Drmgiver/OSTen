@@ -2154,13 +2154,13 @@ def system_layout_logical_frame(image, expected):
     raise RuntimeError(f"Expected exact logical frame {expected!r}: {observed!r}")
 
 
-def system_layout_finder_activation(image):
+def system_layout_finder_activation(image, changed=False):
     # The expanded editor obscures the top-right disk icon at (1224,75).
     # Click a witnessed bare desktop patch outside its window, the Trash
     # hit area (bottom-98..bottom-20), and the Desktop FolderView child.
     # DesktopView::MouseDown explicitly activates Finder. The actual menu
     # and subsequently unlocked System Folder must still be witnessed.
-    system_layout_editor(image,False)
+    system_layout_editor(image,changed)
     system_layout_navigation_controls(image)
     require_rgb_patch(image,(1251,785,1270,798),(54,104,150))
     return (1260,790)
@@ -2329,11 +2329,15 @@ def test_native_system_layout_frame():
     # logical frame and precise activation patch were captured, not drawn.
     reverted=fixture.with_name("native-system-layout-owner-reverted.png")
     dragged=fixture.with_name("native-system-layout-locked-drag.png")
+    readback=fixture.with_name("native-system-layout-owner-readback.png")
     assert system_layout_finder_activation(reverted)==(1260,790)
+    assert system_layout_finder_activation(readback,True)==(1260,790)
     system_layout_editor(dragged,True,selected=True)
     system_layout_navigation_controls(dragged)
     system_layout_logical_frame(dragged,"31,296,554,497")
     for image, validator in ((dragged,system_layout_finder_activation),
+            (reverted,lambda f:system_layout_finder_activation(f,True)),
+            (readback,system_layout_finder_activation),
             (dragged,lambda f:system_layout_logical_frame(f,"3,1296,554,497"))):
         try:
             validator(image)
@@ -2440,12 +2444,19 @@ def verify_finder_context_label(expected, prefix, root=None):
     key('esc')
 
 
-def shutdown_after_save():
+def shutdown_after_save(layout_changed=False):
     # Native System menu shutdown, not QMP quit, so the guest unmounts the
     # writable image. Require QEMU's guest-generated shutdown event.
     resedit_stage('request clean native shutdown of disposable VM')
-    # Use the same proven desktop-disk activation gesture as Owner unlock.
-    double_click(width - 56, 75)
+    # The expanded DLOG editor covers the disk icon. Reuse the actual
+    # witnessed bare desktop activation that already unlocked Finder,
+    # now requiring the saved translated rectangle after Revert.
+    if layout_changed:
+        activation = wait_for_recognized("resedit-system-layout-before-shutdown",
+            lambda image: system_layout_finder_activation(image,True))
+        click(*activation)
+    else:
+        double_click(width - 56, 75)
     move_pointer(width - 64, height // 2)
     wait_for_recognized('resedit-finder-before-shutdown', finder_special)
     click(43, 12)
@@ -2979,7 +2990,7 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         double_click(*target_xy)
         if mode == '--resedit-system-layout-write':
             verify_system_layout_write()
-            shutdown_after_save()
+            shutdown_after_save(layout_changed=True)
             raise SystemExit(0)
         if mode == '--resedit-system-layout-restarted':
             open_system_layout_editor(True,"resedit-system-layout-after-boot")

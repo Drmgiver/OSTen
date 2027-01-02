@@ -66,3 +66,8 @@ with Pillow and Tesseract installed. Passing the replay is not a new VM pass.
   Finder activation. The expanded editor obscures the old disk target.
   Replay tests the exposed desktop patch and rejects a covered target,
   the changed control as stock, and ambiguous coordinate digit sequences.
+
+- native-system-layout-owner-readback.png: lossless actual native
+  translated DLOG after unlocked Save and Revert, run 53243192667.
+  Used to validate the exposed Finder activation patch before shutdown;
+  not evidence of independent cold-boot persistence.

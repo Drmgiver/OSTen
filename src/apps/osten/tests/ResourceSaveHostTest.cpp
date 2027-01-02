@@ -53,7 +53,8 @@ TestPresentationText()
 {
     const std::map<std::string, std::string> tokens = {
         {"value", "1.00"}, {"label", "{width} %n"},
-        {"width", "32"}, {"height", "32"}
+        {"width", "32"}, {"height", "64"},
+        {"type", "SND"}, {"filename", "{bytes} %n.wav"}, {"bytes", "1234"}
     };
     std::string result;
     assert(OSTenRenderPresentationText("{value} GB", tokens, result));
@@ -63,7 +64,16 @@ TestPresentationText()
     assert(OSTenRenderPresentationText(
         "{label}  |  {width} x {height} RGBA  |  paint with mouse",
         tokens, result));
-    assert(result == "{width} %n  |  32 x 32 RGBA  |  paint with mouse");
+    assert(result == "{width} %n  |  32 x 64 RGBA  |  paint with mouse");
+    assert(OSTenRenderPresentationText("{width} x {height}", tokens, result));
+    assert(result == "32 x 64");
+    assert(OSTenRenderPresentationText("{height} high, {width} wide", tokens, result));
+    assert(result == "64 high, 32 wide");
+    assert(OSTenRenderPresentationText(
+        "{type}  |  {filename}  |  {bytes} bytes", tokens, result));
+    assert(result == "SND  |  {bytes} %n.wav  |  1234 bytes");
+    assert(OSTenRenderPresentationText("{bytes} B: {filename} ({type})", tokens, result));
+    assert(result == "1234 B: {bytes} %n.wav (SND)");
     assert(OSTenRenderPresentationText("{unknown} {value}{value}", tokens, result));
     assert(result == "{unknown} 1.001.00");
     const std::string previous = result;

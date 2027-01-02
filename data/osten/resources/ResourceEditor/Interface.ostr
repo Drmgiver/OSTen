@@ -776,3 +776,5 @@ browser.layout.control.next.caption_key=browser.layout.next
 browser.layout.control.next.default=0
 browser.layout.control.next.action=layout.next
 browser.pixel.heading={label}  |  {width} x {height} RGBA  |  paint with mouse
+browser.entries.dimensions={width} x {height}
+browser.asset.details_format={type}  |  {filename}  |  {bytes} bytes
