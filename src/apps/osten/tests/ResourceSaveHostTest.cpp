@@ -48,6 +48,32 @@ AssertMode(const std::string& path, mode_t mode)
 }
 
 static void
+TestLayoutViewport()
+{
+    OSTenLayoutViewport view{1, 20, 20};
+    // Stock About's window is too tall for the canvas. The full fitted
+    // window and far edge of the nested control must become reachable.
+    assert(OSTenFitLayoutViewport(0, 0, 580, 559, 723, 451, 20, 20, view));
+    assert(std::abs(view.scale - 411.0 / 559.0) < 1e-9);
+    assert(std::abs(view.ScreenY(559) - 431.0) < 1e-9);
+    assert(view.ScreenX(542) < 703 && view.ScreenY(497) < 431);
+    assert(std::abs(view.LogicalDelta(12 * view.scale) - 12) < 1e-9);
+    // Negative origin and controls extending beyond the window are included.
+    assert(OSTenFitLayoutViewport(-50, -20, 1200, 800, 723, 451, 20, 20, view));
+    assert(std::abs(view.ScreenX(-50) - 20.0) < 1e-9);
+    assert(std::abs(view.ScreenY(-20) - 20.0) < 1e-9);
+    assert(view.ScreenX(1200) <= 703.000001 && view.ScreenY(800) <= 431.000001);
+    // Fit never upscales a small layout or modifies the stored coordinates.
+    assert(OSTenFitLayoutViewport(0, 0, 100, 50, 723, 451, 20, 20, view));
+    assert(view.scale == 1 && view.ScreenX(100) == 120);
+    const OSTenLayoutViewport saved = view;
+    assert(!OSTenFitLayoutViewport(0, 0, 100, 50, 40, 451, 20, 20, view));
+    assert(!OSTenFitLayoutViewport(0, 0, NAN, 50, 723, 451, 20, 20, view));
+    assert(!OSTenFitLayoutViewport(10, 0, 9, 50, 723, 451, 20, 20, view));
+    assert(view.scale == saved.scale && view.x == saved.x && view.y == saved.y);
+}
+
+static void
 TestLayoutDocuments()
 {
     const std::string key = "dialog.controls";
@@ -129,6 +155,7 @@ TestInstalledLayouts()
 
 int main()
 {
+    TestLayoutViewport();
     TestLayoutDocuments();
     TestInstalledLayouts();
     char directory[] = "/tmp/osten-resource-save-XXXXXX";

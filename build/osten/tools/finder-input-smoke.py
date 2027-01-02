@@ -2086,11 +2086,10 @@ def layout_editor_title(content):
 def system_layout_editor(image, changed, selected=False, saved=False):
     if normalized(recognize(image, box=(78,0,268,25), layout="7")) != "file":
         raise RuntimeError("ResEdit is not active")
-    # Source geometry of the first native Layout Editor fixture. On failure
-    # preserve its real frame and correct recognition from evidence, never
-    # accept a generic window or a nonmatching geometry.
+    # Actual editor frame in run 53216102047. Complete key and visible
+    # truncated suffix occupy x134..318 (excluding the title icons).
     titles = []
-    for title_box in ((145,50,410,69), (145,50,390,69), (143,49,377,69)):
+    for title_box in ((134,50,318,66), (132,49,320,67)):
         for method in (Image.Resampling.BICUBIC, Image.Resampling.NEAREST):
             title = recognize(image, box=title_box, layout="7", resample=method)
             titles.append(title.strip())
@@ -2122,6 +2121,62 @@ def system_layout_editor(image, changed, selected=False, saved=False):
     require_menu_label(image,"Revert",(648,580,694,598))
     require_menu_label(image,"Save",(777,580,814,598))
     return (670,589),(794,589)
+
+
+def require_near_line(image, expected, candidates):
+    verified=[]
+    for box in candidates:
+        try:
+            require_rgb_patch(image, box, expected)
+            verified.append(box)
+        except RuntimeError:
+            pass
+    if len(verified) != 1:
+        raise RuntimeError(f"Expected one fitted outline line from {candidates}, got {verified}")
+
+
+def system_layout_fitted_editor(image, selected=False):
+    # Actual stock canvas origin 134,112 + 20 margin; fit scale 411/559.
+    # About window height 559 no longer clips its bottom outline. The apps
+    # frame was previously moved +12 logical pixels through native drag.
+    require_menu_label(image,"Fit Layout",(925,569,1000,588))
+    require_menu_label(image,"Actual Size",(1095,569,1181,588))
+    require_menu_label(image,"Next Control",(1091,612,1184,631))
+    require_rgb_patch(image,(190,132,550,133),(42,68,99))
+    require_near_line(image,(42,68,99),[(200,y,530,y+1) for y in (542,543,544)])
+    require_near_line(image,(42,68,99),[(x,180,x+1,520) for x in (579,580,581)])
+    require_rgb_patch(image,(733,430,740,450),(252,252,251))
+    require_near_line(image,(80,90,103),[(x,390,x+1,470) for x in (176,177,178)])
+    require_near_line(image,(80,90,103),[(200,y,520,y+1) for y in (496,497,498)])
+    require_rgb_patch(image,(205,470,250,485),
+        (191,220,250) if selected else (234,234,232))
+    require_menu_label(image,"Control frame",(881,517,979,552))
+    if selected:
+        require_menu_label(image,"apps",(986,126,1080,148))
+        require_menu_label(image,"31,296,554,497",(986,520,1214,550))
+    return True
+
+
+def verify_system_layout_viewport_after_boot():
+    # Run only AFTER persisted native drag and stable-ID reopen; the fit
+    # feature never changes the resource or depends on a synthetic frame.
+    prefix="resedit-system-layout"
+    frame=output/(prefix+"-after-boot-editor.ppm")
+    require_menu_label(frame,"Fit Layout",(925,569,1000,588))
+    click(963,579)
+    move_pointer(width-64,height//2)
+    resedit_stage("verify fitted layout exposes previously clipped window and control bottom")
+    wait_for_recognized(prefix+"-fit",lambda image:system_layout_fitted_editor(image))
+    click(1137,621)
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-fit-selected",lambda image:system_layout_fitted_editor(image,True))
+    click(1137,579)
+    move_pointer(width-64,height//2)
+    frame=output/(prefix+"-actual-selected.ppm")
+    wait_for_recognized(prefix+"-actual-selected",
+        lambda image:system_layout_editor(image,True,selected=True))
+    require_menu_label(frame,"31,296,554,497",(986,520,1214,550))
+    resedit_stage("Native fitted viewport and selection cycle verified without changing saved DLOG geometry")
 
 
 def drag_layout_control():
@@ -2216,6 +2271,14 @@ def test_native_system_layout_frame():
             pass
         else:
             raise AssertionError("Shifted app list accepted as stock")
+    editor = fixture.with_name("native-system-layout-editor.png")
+    system_layout_editor(editor,False)
+    try:
+        system_layout_editor(editor,True)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Stock native layout editor accepted as translated")
     print("Native About layout geometry replay: PASS")
 
 
@@ -2849,6 +2912,7 @@ if mode in ('--resedit-open', '--resedit-restarted', '--resedit-system-about',
         if mode == '--resedit-system-layout-restarted':
             open_system_layout_editor(True,"resedit-system-layout-after-boot")
             resedit_stage("Native System About list geometry and stable DLOG ID verified after clean boot")
+            verify_system_layout_viewport_after_boot()
             raise SystemExit(0)
         if mode == '--resedit-system-color-write':
             verify_system_color_write()

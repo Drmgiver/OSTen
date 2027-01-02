@@ -2,6 +2,7 @@
 #ifndef OSTEN_LAYOUT_DOCUMENT_H
 #define OSTEN_LAYOUT_DOCUMENT_H
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -25,6 +26,45 @@ OSTenParseLayoutFrame(const std::string& value, float& l, float& t,
     return sscanf(value.c_str(), "%f,%f,%f,%f%c", &l, &t, &r, &b, &tail) == 4
         && std::isfinite(l) && std::isfinite(t) && std::isfinite(r)
         && std::isfinite(b) && r > l && b > t;
+}
+
+// A presentation-only transform. Compute in double precision because an
+// owner can have large or negative resource coordinates. Do not modify
+// the original logical geometry merely to fit it on screen.
+struct OSTenLayoutViewport {
+    double scale;
+    double x;
+    double y;
+
+    double ScreenX(double logical) const { return x + logical * scale; }
+    double ScreenY(double logical) const { return y + logical * scale; }
+    double LogicalDelta(double pixels) const { return pixels / scale; }
+};
+
+inline bool
+OSTenFitLayoutViewport(double left, double top, double right, double bottom,
+    double width, double height, double marginX, double marginY,
+    OSTenLayoutViewport& result)
+{
+    if (!std::isfinite(left) || !std::isfinite(top)
+        || !std::isfinite(right) || !std::isfinite(bottom)
+        || !std::isfinite(width) || !std::isfinite(height)
+        || !std::isfinite(marginX) || !std::isfinite(marginY)
+        || right <= left || bottom <= top || marginX < 0 || marginY < 0
+        || width <= 2 * marginX || height <= 2 * marginY)
+        return false;
+    const double spanX = right - left;
+    const double spanY = bottom - top;
+    if (!std::isfinite(spanX) || !std::isfinite(spanY)) return false;
+    const double scale = std::min(1.0, std::min(
+        (width - 2 * marginX) / spanX,
+        (height - 2 * marginY) / spanY));
+    if (!std::isfinite(scale) || scale <= 0) return false;
+    const OSTenLayoutViewport candidate = {scale,
+        marginX - left * scale, marginY - top * scale};
+    if (!std::isfinite(candidate.x) || !std::isfinite(candidate.y)) return false;
+    result = candidate;
+    return true;
 }
 
 // Multiple controls may intentionally alias one resource. Only changed

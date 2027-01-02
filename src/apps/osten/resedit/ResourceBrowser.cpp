@@ -80,6 +80,8 @@ enum {
     kLayoutSave = 'lySv', kLayoutRevert = 'lyRv', kLayoutSelected = 'lySl',
     kLayoutApply = 'lyAp', kLayoutAdd = 'lyAd',
     kLayoutRemove = 'lyRm', kLayoutUp = 'lyUp', kLayoutDown = 'lyDn',
+    kLayoutFit = 'lyFt', kLayoutActual = 'lyAc',
+    kLayoutPrevious = 'lyPr', kLayoutNext = 'lyNx',
     kAssetImport = 'asIm', kAssetChosen = 'asCh'
 };
 
@@ -1394,7 +1396,8 @@ public:
         : BView(bounds, identifier, B_FOLLOW_ALL, B_WILL_DRAW),
           fHandles(handles), fWindowFrame(windowFrame),
           fSelected(-1), fTracking(false), fResize(false),
-          fWindowTracking(false), fWindowResize(false)
+          fWindowTracking(false), fWindowResize(false),
+          fFitted(false), fViewport{1.0, 0.0, 0.0}
     {
         SetViewColor(BrowserUI().Color("browser.layout.paper",
             rgb_color{252, 252, 251, 255}));
@@ -1405,6 +1408,37 @@ public:
     {
         fSelected = index;
         Invalidate();
+    }
+
+    void SetFitted(bool fitted)
+    {
+        fTracking = false;
+        fWindowTracking = false;
+        fFitted = false;
+        if (fitted) {
+            double left = 0, top = 0, right = 1, bottom = 1;
+            if (fWindowFrame != NULL && fWindowFrame->IsValid()) {
+                right = std::max(right, double(fWindowFrame->right) - fWindowFrame->left);
+                bottom = std::max(bottom, double(fWindowFrame->bottom) - fWindowFrame->top);
+            }
+            for (const LayoutHandle& handle : *fHandles) {
+                left = std::min(left, double(handle.frame.left));
+                top = std::min(top, double(handle.frame.top));
+                right = std::max(right, double(handle.frame.right));
+                bottom = std::max(bottom, double(handle.frame.bottom));
+            }
+            const BPoint margin = _PreviewOrigin();
+            fFitted = OSTenFitLayoutViewport(left, top, right, bottom,
+                Bounds().Width(), Bounds().Height(), std::max(0.0f, margin.x),
+                std::max(0.0f, margin.y), fViewport);
+        }
+        Invalidate();
+    }
+
+    void RefreshFit()
+    {
+        if (fFitted) SetFitted(true);
+        else Invalidate();
     }
 
     void Draw(BRect) override
@@ -1418,8 +1452,7 @@ public:
             SetHighColor(ui.Color("browser.layout.window_outline",
                 rgb_color{42, 68, 99, 255}));
             StrokeRect(window);
-            const float titleHeight = ui.Number(
-                "browser.layout.window_title_height", 20, 0, 256);
+            const float titleHeight = _TitleHeight(window);
             StrokeLine(BPoint(window.left, window.top + titleHeight),
                 BPoint(window.right, window.top + titleHeight));
             SetHighColor(ui.Color("browser.layout.window_handle_fill",
@@ -1494,8 +1527,7 @@ public:
                 fWindowTracking = true;
                 fWindowResize = true;
             } else {
-                const float titleHeight = ui.Number(
-                    "browser.layout.window_title_height", 20, 0, 256);
+                const float titleHeight = _TitleHeight(window);
                 if (BRect(window.left, window.top, window.right,
                         window.top + titleHeight).Contains(where)) {
                     fWindowTracking = true;
@@ -1516,8 +1548,8 @@ public:
     {
         if (fWindowTracking && fWindowFrame != NULL) {
             BRect frame = fInitial;
-            float dx = where.x - fOrigin.x;
-            float dy = where.y - fOrigin.y;
+            float dx = _Delta(where.x - fOrigin.x);
+            float dy = _Delta(where.y - fOrigin.y);
             if (fWindowResize) {
                 frame.right = std::max(frame.left + BrowserUI().Number(
                     "browser.layout.min_window_width", 40, 1, 8192),
@@ -1526,6 +1558,7 @@ public:
                     "browser.layout.min_window_height", 35, 1, 8192),
                     frame.bottom + dy);
             } else frame.OffsetBy(dx, dy);
+            if (!_ValidFrame(frame)) return;
             *fWindowFrame = frame;
             Invalidate();
             Window()->PostMessage(kLayoutSelected);
@@ -1533,8 +1566,8 @@ public:
         }
         if (!fTracking || fSelected < 0) return;
         BRect frame = fInitial;
-        const float dx = where.x - fOrigin.x;
-        const float dy = where.y - fOrigin.y;
+        const float dx = _Delta(where.x - fOrigin.x);
+        const float dy = _Delta(where.y - fOrigin.y);
         if (fResize) {
             frame.right = std::max(frame.left + BrowserUI().Number(
                 "browser.layout.min_control_width", 20, 1, 8192),
@@ -1543,8 +1576,10 @@ public:
                 "browser.layout.min_control_height", 15, 1, 8192),
                 frame.bottom + dy);
         } else frame.OffsetBy(dx, dy);
+        if (!_ValidFrame(frame)) return;
         (*fHandles)[fSelected].frame = frame;
         Invalidate();
+        Window()->PostMessage(kLayoutSelected);
     }
 
     void MouseUp(BPoint) override
@@ -1559,36 +1594,63 @@ private:
             BPoint(20, 20));
     }
 
+    OSTenLayoutViewport _Viewport() const
+    {
+        if (fFitted) return fViewport;
+        const BPoint origin = _PreviewOrigin();
+        return {1.0, origin.x, origin.y};
+    }
+
+    float _Delta(float pixels) const
+    {
+        // Keep the fit scale frozen while dragging; the owner may click
+        // Fit again after the edit. Actual size retains exact old behavior.
+        return fFitted ? round(_Viewport().LogicalDelta(pixels)) : pixels;
+    }
+
+    static bool _ValidFrame(const BRect& frame)
+    {
+        return isfinite(frame.left) && isfinite(frame.top)
+            && isfinite(frame.right) && isfinite(frame.bottom)
+            && frame.right > frame.left && frame.bottom > frame.top;
+    }
+
+    float _TitleHeight(const BRect& window) const
+    {
+        return std::min(window.Height(), float(_Viewport().scale *
+            BrowserUI().Number("browser.layout.window_title_height", 20, 0, 256)));
+    }
+
     BRect _WindowRect() const
     {
-        const BPoint origin = _PreviewOrigin();
-        return BRect(origin.x, origin.y,
-            origin.x + fWindowFrame->Width(),
-            origin.y + fWindowFrame->Height());
+        const OSTenLayoutViewport v = _Viewport();
+        return BRect(v.ScreenX(0), v.ScreenY(0),
+            v.ScreenX(double(fWindowFrame->right) - fWindowFrame->left),
+            v.ScreenY(double(fWindowFrame->bottom) - fWindowFrame->top));
     }
 
     BRect _ControlRect(size_t index) const
     {
-        BRect frame = (*fHandles)[index].frame;
-        const BPoint origin = _PreviewOrigin();
-        frame.OffsetBy(origin.x, origin.y);
-        return frame;
+        const BRect frame = (*fHandles)[index].frame;
+        const OSTenLayoutViewport v = _Viewport();
+        return BRect(v.ScreenX(frame.left), v.ScreenY(frame.top),
+            v.ScreenX(frame.right), v.ScreenY(frame.bottom));
     }
 
     BRect _WindowResizeHandle(const BRect& frame) const
     {
         const float size = BrowserUI().Number(
             "browser.layout.window_handle_size", 11, 1, 256);
-        return BRect(frame.right - size, frame.bottom - size,
-            frame.right, frame.bottom);
+        return BRect(std::max(frame.left, frame.right - size),
+            std::max(frame.top, frame.bottom - size), frame.right, frame.bottom);
     }
 
     BRect _ControlResizeHandle(const BRect& frame) const
     {
         const float size = BrowserUI().Number(
             "browser.layout.control_handle_size", 10, 1, 256);
-        return BRect(frame.right - size, frame.bottom - size,
-            frame.right, frame.bottom);
+        return BRect(std::max(frame.left, frame.right - size),
+            std::max(frame.top, frame.bottom - size), frame.right, frame.bottom);
     }
 
     std::vector<LayoutHandle>* fHandles;
@@ -1600,6 +1662,8 @@ private:
     bool fWindowResize;
     BPoint fOrigin;
     BRect fInitial;
+    bool fFitted;
+    OSTenLayoutViewport fViewport;
 };
 
 
@@ -1628,7 +1692,7 @@ public:
                 " — Dialog Layout Editor")).c_str(), B_TITLED_WINDOW, 0),
           fEntry(item), fCanvas(NULL), fStatus(NULL), fID(NULL),
           fType(NULL), fCaption(NULL), fAction(NULL), fWindowGeometry(NULL),
-          fLoaded(false)
+          fControlGeometry(NULL), fLoaded(false)
     {
         fWindowFrame = BRect(0, 0, -1, -1);
         BView* panel = new BView(Bounds(), "layout-editor",
@@ -1644,7 +1708,9 @@ public:
             {"layout.up", kLayoutUp},
             {"layout.down", kLayoutDown},
             {"layout.revert", kLayoutRevert},
-            {"layout.save", kLayoutSave}
+            {"layout.save", kLayoutSave},
+            {"layout.fit", kLayoutFit}, {"layout.actual", kLayoutActual},
+            {"layout.previous", kLayoutPrevious}, {"layout.next", kLayoutNext}
         };
         LayoutCanvasFactoryContext context = {&fHandles, &fWindowFrame};
         OSTenDialogControlFactories factories;
@@ -1665,6 +1731,8 @@ public:
             controls, "browser.layout", "action", "text");
         fWindowGeometry = BrowserComposedControl<BTextControl>(
             controls, "browser.layout", "window_geometry", "text");
+        fControlGeometry = BrowserComposedControl<BTextControl>(
+            controls, "browser.layout", "control_geometry", "text");
         fStatus = BrowserComposedControl<BStringView>(
             controls, "browser.layout", "status", "label");
         if (_Ready())
@@ -1695,6 +1763,10 @@ public:
             case kLayoutUp: _Move(-1); return;
             case kLayoutDown: _Move(1); return;
             case kLayoutSave: _Save(); return;
+            case kLayoutFit: fCanvas->SetFitted(true); return;
+            case kLayoutActual: fCanvas->SetFitted(false); return;
+            case kLayoutPrevious: _Cycle(-1); return;
+            case kLayoutNext: _Cycle(1); return;
         }
         BWindow::MessageReceived(message);
     }
@@ -1786,6 +1858,7 @@ private:
             fHandles.push_back(handle);
         }
         fLoaded = true;
+        fCanvas->RefreshFit();
         fCanvas->Select(-1);
         _Select(-1);
         fCanvas->Invalidate();
@@ -1816,6 +1889,7 @@ private:
             fType->SetText("");
             fCaption->SetText("");
             fAction->SetText("");
+            if (fControlGeometry != NULL) fControlGeometry->SetText("");
             return;
         }
         const LayoutHandle& handle = fHandles[index];
@@ -1823,6 +1897,12 @@ private:
         fType->SetText(handle.type.c_str());
         fCaption->SetText(handle.caption.c_str());
         fAction->SetText(handle.action.c_str());
+        if (fControlGeometry != NULL) {
+            char coords[160];
+            snprintf(coords, sizeof(coords), "%.9g,%.9g,%.9g,%.9g",
+                handle.frame.left, handle.frame.top, handle.frame.right, handle.frame.bottom);
+            fControlGeometry->SetText(coords);
+        }
         fStatus->SetText(handle.id.c_str());
     }
 
@@ -1860,7 +1940,18 @@ private:
                 "Type and action must be resource identifiers"));
             return;
         }
+        BRect proposedControl = item.frame;
+        if (fControlGeometry != NULL) {
+            float l, t, r, b;
+            if (!OSTenParseLayoutFrame(fControlGeometry->Text(), l, t, r, b)) {
+                fStatus->SetText(BrowserUI().String("browser.layout.invalid_frame",
+                    "Enter four finite coordinates with positive width and height."));
+                return;
+            }
+            proposedControl = BRect(l,t,r,b);
+        }
         fWindowFrame = proposedWindow;
+        item.frame = proposedControl;
         item.type = type;
         item.action = action;
         item.caption = fCaption->Text();
@@ -1923,6 +2014,19 @@ private:
         fCanvas->Select(next);
         fCanvas->Invalidate();
         _Select(next);
+    }
+
+    void _Cycle(int32 delta)
+    {
+        if (fHandles.empty()) return;
+        const int32 count = (int32)fHandles.size();
+        int32 index = fCanvas->Selected();
+        if (index < 0 || index >= count)
+            index = delta < 0 ? count - 1 : 0;
+        else
+            index = (index + delta + count) % count;
+        fCanvas->Select(index);
+        _Select(index);
     }
 
     void _Move(int32 delta)
@@ -2034,6 +2138,7 @@ private:
     BTextControl* fCaption;
     BTextControl* fAction;
     BTextControl* fWindowGeometry;
+    BTextControl* fControlGeometry;
     bool fLoaded;
 };
 

@@ -36,3 +36,31 @@ optional backup and publication semantics. An editor whose resource
 preview extends beyond the canvas still needs a better viewport or
 zoom/pan design; this focused route verifies a visible real control,
 not all window layouts or complete ResEdit compliance.
+
+## Viewport and precise control selection
+
+The actual editor frame confirmed that the old fixed-size preview
+clipped the lower part of About's applications list. The editor now
+offers resource-defined Fit Layout and Actual Size controls. Fitting
+unions the window bounds with all declared control frames (including
+negative offsets), calculates a bounded presentation transform, and
+never changes the logical manifest. Pointer deltas are converted back
+into logical coordinates while the transform stays frozen during a
+drag; Actual Size retains the original 1:1 interaction. Refit after
+editing if necessary. Prior/Next Control can select even an off-screen
+control. The Control frame field exposes its exact logical coordinates;
+Apply validates and updates the selected frame, just like the existing
+window geometry input. Saving remains a separate Owner-checked action.
+
+The new controls, captions, frames, actions and types are all indexed
+ResEdit resources, and the coordinate field is optional for an older
+customized editor manifest. Host viewport tests cover the actual About
+projection, negative-extending controls, exact logical delta, no
+upscaling and invalid dimensions without changing the current transform.
+The native DLOG route first proves the original 1:1 drag/reboot behavior,
+then verifies the whole previously clipped window/control in Fit,
+cycles to the selected control and requires the displayed original
+logical coordinates, and returns to Actual Size without another Save.
+The crop and 1:1 stock preview are now replayed from the actual failed
+editor frame (run 53216102047); the fit-only witnesses are newly staged,
+not a claim of a verified native viewport yet.

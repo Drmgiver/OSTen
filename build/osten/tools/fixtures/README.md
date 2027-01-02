@@ -49,3 +49,10 @@ with Pillow and Tesseract installed. Passing the replay is not a new VM pass.
   also provides the native app-list border and contents witnesses for
   --test-native-system-layout-frame. A translated copy is a synthetic
   geometry recognition regression only, not a new native layout edit.
+
+- native-system-layout-editor.png: actual first editor frame in run
+  53216102047, combined evidence artifact 18434293035 (SHA-256
+  3e52156f022efd6c5e498fc529ed02f00cce11c0ee1bd7d3922b098188730d25).
+  Source preview-system-layout/resedit-system-layout-original-editor.ppm.
+  Its complete key and visibly truncated title are distinct from icons
+  and trailing windows; it validates the unchanged canvas and controls.

@@ -189,6 +189,9 @@ if [ "${OSTEN_VERIFY_RESEDIT:-0}" = 1 ] || [ "${OSTEN_VERIFY_SYSTEM_WRITE:-0}" =
                 python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-layout-restarted
                 test -s "$output/resedit-system-layout-native-after-boot.ppm"
                 test -s "$output/resedit-system-layout-after-boot-editor.ppm"
+                test -s "$output/resedit-system-layout-fit.ppm"
+                test -s "$output/resedit-system-layout-fit-selected.ppm"
+                test -s "$output/resedit-system-layout-actual-selected.ppm"
             elif [ "${OSTEN_SYSTEM_COLOR:-0}" = 1 ]; then
                 python3 "$(dirname "$0")/finder-input-smoke.py" "$qmp" "$output" --resedit-system-color-restarted
                 test -s "$output/resedit-system-color-native-after-boot.ppm"
