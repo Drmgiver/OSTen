@@ -401,7 +401,8 @@ def finder_rename_entry(image):
 
 
 def finder_rename_editor(image, expected_value, application="Finder",
-        resource_key="label.context.rename", value_resample=Image.Resampling.NEAREST):
+        resource_key="label.context.rename", value_resample=Image.Resampling.NEAREST,
+        exact_value=False, key_resample=Image.Resampling.NEAREST):
     # Stock inspector geometry (editor.window = 70,65,1025,700).
     # Assert the actual target, key and value before typing or saving.
     # After Owner unlock, Finder can overlap a still-visible inspector.
@@ -412,11 +413,14 @@ def finder_rename_editor(image, expected_value, application="Finder",
     title = locate_text(image, 'OSTen Resource Editor', min_top=0,
         exact=True, box=(90, 42, 320, 65), layout='7')
     target = normalized(recognize(image, box=(192, 74, 687, 109), layout='7'))
-    key_text = normalized(recognize(image, box=(487, 148, 1009, 167), layout='7'))
-    value = normalized(recognize(image, box=(487, 184, 1009, 202), layout='7',
-        resample=value_resample))
+    key_text = normalized(recognize(image, box=(487, 148, 1009, 167), layout='7',
+        resample=key_resample))
+    raw_value = recognize(image, box=(487, 184, 1009, 202), layout='7',
+        resample=value_resample)
+    value = raw_value.strip() if exact_value else normalized(raw_value)
+    expected = expected_value if exact_value else normalized(expected_value)
     if (target != normalized(application) or key_text != normalized(resource_key)
-            or value != normalized(expected_value)):
+            or value != expected):
         raise RuntimeError(f'Unexpected {application} {resource_key} inspector: {target}, {key_text}, {value}')
     save = locate_text(image, 'Save', exact=True,
         box=(939, 81, 987, 102), layout='7')
@@ -1272,8 +1276,18 @@ def find_self_text_type(image, kind="TEXT"):
 def self_list_header(image, kind="TEXT"):
     if normalized(recognize(image, box=(78, 0, 268, 25), layout='7')) != 'file':
         raise RuntimeError('ResEdit is not the active native application')
-    locate_text(image, f'{kind} Resources', min_top=0, exact=True,
-        box=(150, 86, 270, 104), layout='7')
+    # The real NUMB list from run 53330869597 reads NUME at nearest
+    # neighbor scaling; bicubic reads the complete actual heading correctly.
+    # Both paths require exact normalized heading equality, not a fuzzy
+    # spelling match or acceptance of a different resource type.
+    try:
+        locate_text(image, f'{kind} Resources', min_top=0, exact=True,
+            box=(150, 86, 270, 104), layout='7')
+    except RuntimeError:
+        heading = normalized(recognize(image, box=(150, 86, 270, 104),
+            layout='7', resample=Image.Resampling.BICUBIC))
+        if heading != normalized(kind + ' Resources'):
+            raise RuntimeError(f'Wrong native resource list heading: {heading}')
     hint = normalized(recognize(image, box=(132, 114, 430, 140), layout='7'))
     if hint != 'doubleclickaresourcetoopenitseditor':
         raise RuntimeError(f'Expected native ResourceEditor {kind} entries list')
@@ -2366,7 +2380,8 @@ def system_number_editor(image, value, status=None):
     for resample in (Image.Resampling.BICUBIC, Image.Resampling.NEAREST):
         try:
             result = finder_rename_editor(image, value, "System",
-                SYSTEM_NUMBER_KEY, value_resample=resample)
+                SYSTEM_NUMBER_KEY, value_resample=resample, exact_value=True,
+                key_resample=resample)
             break
         except RuntimeError as error:
             errors.append(str(error))
@@ -2436,6 +2451,15 @@ def test_native_system_number_frame():
     import tempfile
     fixture=Path(__file__).with_name("fixtures")/"system-color-stock-53145022636.png"
     native_system_about_layout(fixture,False,1)
+    actual_list = fixture.with_name("system-number-list-53330869597.png")
+    self_list_header(actual_list,"NUMB")
+    for wrong_kind in ("COLR","DLOG"):
+        try:
+            self_list_header(actual_list,wrong_kind)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Wrong resource type passed")
     with tempfile.TemporaryDirectory() as directory, Image.open(fixture) as original:
         changed=original.convert("RGB")
         for y in list(range(293,297))+list(range(306,310)):
