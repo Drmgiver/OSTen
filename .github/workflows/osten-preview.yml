@@ -1,6 +1,9 @@
 name: OSTen preview image
 
 on:
+  # Validate the resource framework before changing the known-good desktop.
+  pull_request:
+    branches: [osten/main]
   push:
     branches: [osten/main]
     paths:
@@ -13,6 +16,8 @@ on:
       - data/launch/user
       - src/apps/Jamfile
       - src/apps/osten/**
+      - data/osten/resources/**
+      - docs/osten/SoftwareStandard.md
       - src/apps/deskbar/**
       - src/add-ons/decorators/**
       - src/servers/app/Jamfile
@@ -22,15 +27,37 @@ on:
       - src/kits/tracker/**
       - src/servers/launch/LaunchDaemon.cpp
 
+# Keep just the newest validation run for the same branch or pull request.
+# Rapid resource-only changes should not build multiple cross-compilers.
+concurrency:
+  group: osten-preview-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
-  build-and-boot:
+  build-image:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v5
+
+      - name: Validate native resource catalogs (before expensive build)
+        run: |
+          python3 build/osten/tools/validate-native-resources.py
+          python3 build/osten/tools/finder-input-smoke.py --test-resedit-recognition
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc/apps/osten \
+            src/apps/osten/tests/ResourceIndexHostTest.cpp \
+            -o /tmp/osten-resource-index-smoke
+          for app in Finder System ResourceEditor; do
+            /tmp/osten-resource-index-smoke \
+              "data/osten/resources/$app/ResourceIndex.osti"
+          done
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread -Isrc/apps/osten \
+            src/apps/osten/tests/ResourceSaveHostTest.cpp \
+            -o /tmp/osten-resource-save-smoke
+          /tmp/osten-resource-save-smoke
 
       - name: Install host dependencies
         run: |
@@ -38,8 +65,29 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential bison flex texinfo autoconf automake gawk nasm \
             wget zip unzip xorriso mtools python3 pkg-config zlib1g-dev \
-            libzstd-dev libgmp-dev libmpfr-dev libmpc-dev qemu-system-x86 \
+            libzstd-dev libgmp-dev libmpfr-dev libmpc-dev qemu-system-x86 qemu-utils \
             socat python3-pil tesseract-ocr
+
+      - name: Validate paired System control input path
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-system-control
+
+      - name: Replay native chooser screenshots before building
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-chooser-frames
+
+      - name: Replay native color and power-menu screenshots before building
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-color-and-power-frames
+
+      - name: Replay actual native Finder View menu ordering
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-finder-menu-frame
+
+      - name: Replay actual native Finder fallback document geometry
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-finder-fallback-frame
+
+      - name: Replay native System About list geometry
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-system-layout-frame
+
+      - name: Replay native System NUMB meter frame
+        run: /usr/bin/python3 build/osten/tools/finder-input-smoke.py --test-native-system-number-frame
 
       - name: Check out Haiku buildtools
         run: |
@@ -75,14 +123,32 @@ jobs:
 
       - name: Build preview image
         run: |
+          set -o pipefail
           cd generated.x86_64
-          PATH="$(realpath ../build/osten/tools):$(realpath ../../host-tools/bin):$PATH" \
-            jam -q -j4 -sHAIKU_REVISION=osten-preview-e5a43367 -sOSTEN_TRANSFER_TESTS=1 -sOSTEN_MEMOCHIP_TEST=1 @nightly-osten-raw
+          if ! PATH="$(realpath ../build/osten/tools):$(realpath ../../host-tools/bin):$PATH" \
+            jam -q -j4 -sHAIKU_REVISION=osten-preview-e5a43367 -sOSTEN_TRANSFER_TESTS=1 -sOSTEN_MEMOCHIP_TEST=1 @nightly-osten-raw 2>&1 | tee preview-jam.log; then
+            detail=$(grep -m1 -Ei 'fatal error:|error:|undefined reference|No rule to make' preview-jam.log || true)
+            detail=${detail:-Jam failed; see the preview build diagnostics artifact}
+            detail=${detail//%/%25}
+            detail=${detail//$'\r'/%0D}
+            detail=${detail//$'\n'/%0A}
+            printf '::error title=OSTen image build::%s\n' "$detail"
+            exit 1
+          fi
           test -s osten-preview.image
-          sha256sum osten-preview.image
+          sha256sum osten-preview.image | tee osten-preview.image.sha256
           printf 'OSTen=%s\nbuildtools=%s\nprofile=nightly-osten-raw\ntransfer-tests=1\nmemochip-test=1\n' \
             "$GITHUB_SHA" "$(git -C ../../buildtools rev-parse HEAD)" \
             > build-manifest.txt
+
+      - name: Save preview build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: osten-preview-build-diagnostics-${{ github.sha }}
+          path: generated.x86_64/preview-jam.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Save preview image
         uses: actions/upload-artifact@v6
@@ -91,11 +157,43 @@ jobs:
           path: |
             generated.x86_64/osten-preview.image
             generated.x86_64/build-manifest.txt
+            generated.x86_64/osten-preview.image.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
+
+  boot-smokes:
+    needs: build-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [boot, resedit, system-about]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download exact preview image
+        uses: actions/download-artifact@v5
+        with:
+          name: osten-preview-${{ github.sha }}
+          path: generated.x86_64
+
+      - name: Validate image origin and digest
+        run: |
+          grep -Fx "OSTen=$GITHUB_SHA" generated.x86_64/build-manifest.txt
+          grep -Fx 'transfer-tests=1' generated.x86_64/build-manifest.txt
+          grep -Fx 'memochip-test=1' generated.x86_64/build-manifest.txt
+          (cd generated.x86_64 && sha256sum -c osten-preview.image.sha256)
+
+      - name: Install VM test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils socat python3-pil tesseract-ocr
+
       - name: Boot preview image
+        if: matrix.route == 'boot'
         run: |
           OSTEN_TRANSFER_TESTS=1 OSTEN_VERIFY_WINDOW_CHROME=1 bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-boot
           /usr/bin/python3 - <<'PY'
@@ -121,11 +219,296 @@ jobs:
           grep -F "OSTEN_TRANSFER_TESTS_PASS 21" preview-boot/serial.log
           cp generated.x86_64/build-manifest.txt preview-boot/build-manifest.txt
 
-      - name: Save preview boot evidence
+      - name: Launch Resource Editor in the preview VM
+        if: matrix.route == 'resedit'
+        run: |
+          if ! OSTEN_VERIFY_RESEDIT=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-resedit.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-resedit; then
+            stage=$(cat preview-resedit/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-resedit/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=ResEdit VM smoke::%s\n' "$detail"
+            exit 1
+          fi
+
+      - name: Verify installed System About title and locked Save denial
+        if: matrix.route == 'system-about'
+        run: |
+          OSTEN_VERIFY_SYSTEM_ABOUT=1 bash build/osten/tools/boot-smoke \
+            generated.x86_64/osten-preview.image preview-system-about
+
+      - name: Record evidence provenance
+        if: always()
+        run: |
+          evidence="preview-${{ matrix.route }}"
+          if [ -s "$evidence/resedit-error.txt" ]; then
+            stage=$(cat "$evidence/resedit-stage.txt" 2>/dev/null || echo "unknown stage")
+            reason=$(cat "$evidence/resedit-error.txt")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=Native VM evidence::%s\n' "$detail"
+          fi
+          printf 'verification_commit=%s\nroute=%s\n' "$GITHUB_SHA" "${{ matrix.route }}" > preview-evidence-manifest-${{ matrix.route }}.txt
+          if [ -f generated.x86_64/build-manifest.txt ]; then
+            cat generated.x86_64/build-manifest.txt >> preview-evidence-manifest-${{ matrix.route }}.txt
+          fi
+          if [ -f generated.x86_64/osten-preview.image.sha256 ]; then
+            printf 'preview_sha256=%s\n' "$(cut -d ' ' -f1 generated.x86_64/osten-preview.image.sha256)" \
+              >> preview-evidence-manifest-${{ matrix.route }}.txt
+          fi
+
+      - name: Save independent VM evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: osten-preview-boot-${{ github.sha }}
-          path: preview-boot/
+          name: osten-preview-boot-part-${{ matrix.route }}-${{ github.sha }}
+          path: |
+            preview-${{ matrix.route }}/
+            preview-evidence-manifest-${{ matrix.route }}.txt
           if-no-files-found: warn
           retention-days: 7
+
+  edit-smokes:
+    needs: build-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [system-control, system-write, self-write, system-color, self-color, finder-icon, finder-menu, system-layout, system-number]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download exact preview image
+        uses: actions/download-artifact@v5
+        with:
+          name: osten-preview-${{ github.sha }}
+          path: generated.x86_64
+
+      - name: Validate image origin and digest
+        run: |
+          grep -Fx "OSTen=$GITHUB_SHA" generated.x86_64/build-manifest.txt
+          grep -Fx 'transfer-tests=1' generated.x86_64/build-manifest.txt
+          grep -Fx 'memochip-test=1' generated.x86_64/build-manifest.txt
+          (cd generated.x86_64 && sha256sum -c osten-preview.image.sha256)
+
+      - name: Install VM test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils socat python3-pil tesseract-ocr
+
+      - name: Compare System no-save control with a clean cold boot
+        if: matrix.route == 'system-control'
+        run: |
+          OSTEN_SYSTEM_CONTROL=1 OSTEN_VERIFY_SYSTEM_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-system-control.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-system-control
+
+      - name: Verify unlocked System About edit in a separate writable VM and cold boot
+        if: matrix.route == 'system-write'
+        run: |
+          if ! OSTEN_VERIFY_SYSTEM_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-system-write.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-system-write; then
+            stage=$(cat preview-system-write/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-system-write/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=System writable ResEdit VM smoke::%s\n' "$detail"
+            exit 1
+          fi
+
+      - name: Verify ResEdit self-edit in a separate writable VM and cold boot
+        if: matrix.route == 'self-write'
+        run: |
+          if ! OSTEN_VERIFY_SELF_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-self-write.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-self-write; then
+            stage=$(cat preview-self-write/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-self-write/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=ResourceEditor self-write VM smoke::%s\n' "$detail"
+            exit 1
+          fi
+
+      - name: Verify System native COLR edit and About paper after cold boot
+        if: matrix.route == 'system-color'
+        run: |
+          python3 build/osten/tools/finder-input-smoke.py --test-color-pixel-witness
+          if ! OSTEN_SYSTEM_COLOR=1 OSTEN_VERIFY_SYSTEM_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-system-color.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-system-color; then
+            stage=$(cat preview-system-color/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-system-color/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=System COLR ResEdit VM smoke::%s\n' "$detail"
+            exit 1
+          fi
+
+      - name: Verify System native DLOG layout edit and About geometry after cold boot
+        if: matrix.route == 'system-layout'
+        run: |
+          if ! OSTEN_SYSTEM_LAYOUT=1 OSTEN_VERIFY_SYSTEM_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-system-layout.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-system-layout; then
+            stage=$(cat preview-system-layout/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-system-layout/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=System DLOG ResEdit VM smoke::%s\n' "$detail"
+            exit 1
+          fi
+
+      - name: Verify System native NUMB meter inset and real About fill after cold boot
+        if: matrix.route == 'system-number'
+        run: |
+          if ! OSTEN_SYSTEM_NUMBER=1 OSTEN_VERIFY_SYSTEM_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-system-number.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-system-number; then
+            stage=$(cat preview-system-number/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-system-number/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=System NUMB ResEdit VM smoke::%s\n' "$detail"
+            exit 1
+          fi
+
+      - name: Verify ResourceEditor native COLR self-edit and startup background after cold boot
+        if: matrix.route == 'self-color'
+        run: |
+          python3 build/osten/tools/finder-input-smoke.py --test-color-pixel-witness
+          if ! OSTEN_SELF_COLOR=1 OSTEN_VERIFY_SELF_WRITE=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-self-color.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-self-color; then
+            stage=$(cat preview-self-color/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-self-color/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=ResourceEditor COLR self-edit VM smoke::%s\n' "$detail"
+            exit 1
+          fi
+
+      - name: Verify Finder native ICON edit and desktop Trash after cold boot
+        if: matrix.route == 'finder-icon'
+        run: |
+          if ! OSTEN_FINDER_ICON=1 OSTEN_VERIFY_RESEDIT=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-finder-icon.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-finder-icon; then
+            stage=$(cat preview-finder-icon/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-finder-icon/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=Finder ICON ResEdit VM smoke::%s\n' "$detail"
+            exit 1
+          fi
+
+      - name: Verify Finder native MENU edit and dispatch after cold boot
+        if: matrix.route == 'finder-menu'
+        run: |
+          if ! OSTEN_FINDER_MENU=1 OSTEN_VERIFY_RESEDIT=1 OSTEN_WRITABLE_OVERLAY="$RUNNER_TEMP/osten-finder-menu.qcow2" \
+            bash build/osten/tools/boot-smoke generated.x86_64/osten-preview.image preview-finder-menu; then
+            stage=$(cat preview-finder-menu/resedit-stage.txt 2>/dev/null || echo "boot or Finder window")
+            reason=$(cat preview-finder-menu/resedit-error.txt 2>/dev/null || echo "see QEMU and serial evidence")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=Finder MENU ResEdit VM smoke::%s\n' "$detail"
+            exit 1
+          fi
+
+      - name: Record evidence provenance
+        if: always()
+        run: |
+          evidence="preview-${{ matrix.route }}"
+          if [ -s "$evidence/resedit-error.txt" ]; then
+            stage=$(cat "$evidence/resedit-stage.txt" 2>/dev/null || echo "unknown stage")
+            reason=$(cat "$evidence/resedit-error.txt")
+            detail="$stage: $reason"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=Native VM evidence::%s\n' "$detail"
+          fi
+          printf 'verification_commit=%s\nroute=%s\n' "$GITHUB_SHA" "${{ matrix.route }}" > preview-evidence-manifest-${{ matrix.route }}.txt
+          if [ -f generated.x86_64/build-manifest.txt ]; then
+            cat generated.x86_64/build-manifest.txt >> preview-evidence-manifest-${{ matrix.route }}.txt
+          fi
+          if [ -f generated.x86_64/osten-preview.image.sha256 ]; then
+            printf 'preview_sha256=%s\n' "$(cut -d ' ' -f1 generated.x86_64/osten-preview.image.sha256)" \
+              >> preview-evidence-manifest-${{ matrix.route }}.txt
+          fi
+
+      - name: Save independent VM evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: osten-preview-boot-part-${{ matrix.route }}-${{ github.sha }}
+          path: |
+            preview-${{ matrix.route }}/
+            preview-evidence-manifest-${{ matrix.route }}.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Preserve the original required status name and combined diagnostic
+  # artifact. An independent VM failure must still fail this aggregate.
+  build-and-boot:
+    needs: [build-image, boot-smokes, edit-smokes]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Gather independent VM evidence
+        if: needs.build-image.result == 'success'
+        uses: actions/download-artifact@v5
+        with:
+          pattern: osten-preview-boot-part-*-${{ github.sha }}
+          merge-multiple: true
+          path: evidence
+
+      - name: Save combined preview boot evidence
+        if: ${{ always() && needs.build-image.result == 'success' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: osten-preview-boot-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Require every acceptance job
+        if: always()
+        env:
+          BUILD: ${{ needs.build-image.result }}
+          PREREQUISITES: ${{ needs.boot-smokes.result }}
+          EDITS: ${{ needs.edit-smokes.result }}
+        run: |
+          [[ "$BUILD" == success && "$PREREQUISITES" == success && "$EDITS" == success ]]
+          expected=""
+          for route in boot resedit system-about system-control system-write self-write system-color self-color finder-icon finder-menu system-layout system-number; do
+            manifest="evidence/preview-evidence-manifest-$route.txt"
+            test -s "$manifest"
+            grep -Fx "verification_commit=$GITHUB_SHA" "$manifest"
+            grep -Fx "OSTen=$GITHUB_SHA" "$manifest"
+            grep -Fx "route=$route" "$manifest"
+            grep -Fx 'transfer-tests=1' "$manifest"
+            grep -Fx 'memochip-test=1' "$manifest"
+            sha=$(sed -n 's/^preview_sha256=//p' "$manifest")
+            [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+            if [[ -z "$expected" ]]; then expected="$sha"; fi
+            [[ "$sha" == "$expected" ]]
+            test -s "evidence/preview-$route/screenshot.ppm"
+            test -f "evidence/preview-$route/serial.log"
+          done
