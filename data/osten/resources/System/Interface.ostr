@@ -349,3 +349,6 @@ switcher.fallback_line.end=22,8
 switcher.arrow.left=29,11
 switcher.arrow.tip=33,15
 switcher.arrow.right=37,11
+about.memory_format.gb={value} GB
+about.memory_format.mb={value} MB
+about.memory_format.kb={value} KB

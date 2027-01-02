@@ -6,6 +6,7 @@
 #include "ResourceFilePanel.h"
 #include "OSTenMessages.h"
 #include "OSTenResources.h"
+#include "OSTenPresentationText.h"
 #include "OSTenResourceIndex.h"
 #include "OSTenResourceSave.h"
 #include "OSTenDialogLayout.h"
@@ -711,11 +712,18 @@ public:
         fStatus = BrowserComposedControl<BStringView>(
             controls, "browser.pixel", "status", "label");
         if (fStatus != NULL) {
-            char heading[256];
-            snprintf(heading, sizeof(heading),
-                "%s  |  %d x %d RGBA  |  paint with mouse",
-                entry.label.c_str(), entry.width, entry.height);
-            fStatus->SetText(heading);
+            const char* fallback =
+                "{label}  |  {width} x {height} RGBA  |  paint with mouse";
+            const std::map<std::string, std::string> tokens = {
+                {"label", entry.label}, {"width", std::to_string(entry.width)},
+                {"height", std::to_string(entry.height)}
+            };
+            std::string heading;
+            if (!OSTenRenderPresentationText(BrowserUI().String(
+                        "browser.pixel.heading", fallback), tokens, heading)
+                && !OSTenRenderPresentationText(fallback, tokens, heading))
+                heading = entry.label;
+            fStatus->SetText(heading.c_str());
         }
         Show();
     }

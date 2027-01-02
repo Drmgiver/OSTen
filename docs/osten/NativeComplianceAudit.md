@@ -843,3 +843,27 @@ current packaged catalog contains 1,229 typed resources (222 Finder,
 313 System, 694 ResourceEditor). Remaining work includes specialized
 geometry and dialog editing acceptance, comprehensive default/resource
 audit, remaining asset types and whole-scope verification.
+
+## Jan 1, 2027 — Display-template resources and DLOG witness follow-up
+
+The direct formatting audit found two presentation-only gaps: System's
+About memory labels contained hardcoded GB/MB/KB suffixes and the
+ResEdit pixel editor contained a hardcoded status/painting instruction.
+These now use four stable indexed entries (three INFO, one TEXT).
+The default strings and numeric precision remain unchanged; the owner
+can edit the visible unit formatting and painting instructions without
+recompiling. The supported tokens are `{value}` in memory templates
+and `{label}`, `{width}`, `{height}` in the pixel title template.
+They are replaced once, as literal data, not executable printf strings;
+unknown tokens remain text and over-limit output falls back to the
+stock template. Host tests cover token boundaries, reordering, repeated
+tokens, percent signs, non-recursive substitution, and atomic refusal of
+oversize output. The native Finder ICON route already checks the
+default complete paint instruction. Native changed-template behavior is
+not yet verified.
+
+There are now 1,271 indexed entries: Finder 222, System 316, ResourceEditor
+733. This count is the inventory of discovered resources, not a measured
+percentage of every hardcoded interface path or native round trip.
+The separate explicit DLOG guest evidence and remaining work are
+recorded in NativeLayoutAcceptance.md.

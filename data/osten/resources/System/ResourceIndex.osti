@@ -313,3 +313,6 @@ OSTEN-RESOURCE-INDEX/1
 0x8a8843c5|WLAY|switcher.arrow.left|switcher.arrow.left|0|0
 0xac2d6cb1|WLAY|switcher.arrow.tip|switcher.arrow.tip|0|0
 0x71a9bb1e|WLAY|switcher.arrow.right|switcher.arrow.right|0|0
+0x1bbbc491|INFO|about.memory_format.gb|about.memory_format.gb|0|0
+0x3bcb017b|INFO|about.memory_format.mb|about.memory_format.mb|0|0
+0x23d9e63d|INFO|about.memory_format.kb|about.memory_format.kb|0|0

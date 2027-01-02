@@ -25,6 +25,7 @@
 
 #include "AboutComputer.h"
 #include "OSTenResources.h"
+#include "OSTenPresentationText.h"
 #include "OSTenDialogLayout.h"
 #include "OSTenAboutWordmark.h"
 
@@ -53,17 +54,29 @@ static BString
 FormatMemory(uint64 bytes)
 {
     char value[64];
+    const char* pattern;
+    const char* fallback;
     if (bytes >= 1024ULL * 1024ULL * 1024ULL) {
-        snprintf(value, sizeof(value), "%.2f GB",
+        snprintf(value, sizeof(value), "%.2f",
             (double)bytes / (1024.0 * 1024.0 * 1024.0));
+        fallback = "{value} GB";
+        pattern = OSTenSystemResources().String("about.memory_format.gb", fallback);
     } else if (bytes >= 1024ULL * 1024ULL) {
-        snprintf(value, sizeof(value), "%.1f MB",
+        snprintf(value, sizeof(value), "%.1f",
             (double)bytes / (1024.0 * 1024.0));
+        fallback = "{value} MB";
+        pattern = OSTenSystemResources().String("about.memory_format.mb", fallback);
     } else {
-        snprintf(value, sizeof(value), "%.0f KB",
+        snprintf(value, sizeof(value), "%.0f",
             (double)bytes / 1024.0);
+        fallback = "{value} KB";
+        pattern = OSTenSystemResources().String("about.memory_format.kb", fallback);
     }
-    return BString(value);
+    const std::map<std::string, std::string> tokens = {{"value", value}};
+    std::string result;
+    if (!OSTenRenderPresentationText(pattern, tokens, result))
+        OSTenRenderPresentationText(fallback, tokens, result);
+    return BString(result.c_str());
 }
 
 

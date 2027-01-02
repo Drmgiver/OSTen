@@ -860,9 +860,15 @@ def finder_access_menu(image):
         max_top=93, box=rows[-1][1], layout="7")
 
 
-def owner_unlock(require_finder_default=False, raise_inspector=True):
+def owner_unlock(require_finder_default=False, raise_inspector=True,
+        finder_activation=None):
     resedit_stage('activate Finder for intentional Owner unlock')
-    double_click(width - 56, 75)
+    if finder_activation is None:
+        double_click(width - 56, 75)
+    else:
+        if require_finder_default:
+            raise RuntimeError("Root context check requires the disk window")
+        click(*finder_activation)
     move_pointer(width - 64, height // 2)
     wait_for_recognized('resedit-finder-default-root', finder_special)
     if require_finder_default:
@@ -2123,6 +2129,43 @@ def system_layout_editor(image, changed, selected=False, saved=False):
     return (670,589),(794,589)
 
 
+def system_layout_navigation_controls(image):
+    # Actual expanded dialog in run 53228983846. Both new viewport
+    # controls and both selection controls are visible and native.
+    for label, box in (
+            ("Control frame", (881,517,979,552)),
+            ("Fit Layout", (917,568,1009,589)),
+            ("Actual Size", (1091,568,1184,589)),
+            ("Previous Control", (907,611,1018,632)),
+            ("Next Control", (1091,612,1184,631))):
+        require_menu_label(image,label,box)
+
+
+def system_layout_logical_frame(image, expected):
+    # Read the complete comma-separated numbers, not merely normalized
+    # digits: distinct boundaries can yield the same digit sequence.
+    observed = []
+    for method in (Image.Resampling.BICUBIC, Image.Resampling.NEAREST):
+        value = recognize(image, box=(985,518,1218,541), layout="7",
+            resample=method).strip()
+        observed.append(value)
+        if value == expected:
+            return
+    raise RuntimeError(f"Expected exact logical frame {expected!r}: {observed!r}")
+
+
+def system_layout_finder_activation(image):
+    # The expanded editor obscures the top-right disk icon at (1224,75).
+    # Click a witnessed bare desktop patch outside its window, the Trash
+    # hit area (bottom-98..bottom-20), and the Desktop FolderView child.
+    # DesktopView::MouseDown explicitly activates Finder. The actual menu
+    # and subsequently unlocked System Folder must still be witnessed.
+    system_layout_editor(image,False)
+    system_layout_navigation_controls(image)
+    require_rgb_patch(image,(1251,785,1270,798),(54,104,150))
+    return (1260,790)
+
+
 def require_near_line(image, expected, candidates):
     verified=[]
     for box in candidates:
@@ -2153,7 +2196,7 @@ def system_layout_fitted_editor(image, selected=False):
     require_menu_label(image,"Control frame",(881,517,979,552))
     if selected:
         require_menu_label(image,"apps",(986,126,1080,148))
-        require_menu_label(image,"31,296,554,497",(986,520,1214,550))
+        system_layout_logical_frame(image,"31,296,554,497")
     return True
 
 
@@ -2175,7 +2218,7 @@ def verify_system_layout_viewport_after_boot():
     frame=output/(prefix+"-actual-selected.ppm")
     wait_for_recognized(prefix+"-actual-selected",
         lambda image:system_layout_editor(image,True,selected=True))
-    require_menu_label(frame,"31,296,554,497",(986,520,1214,550))
+    system_layout_logical_frame(frame,"31,296,554,497")
     resedit_stage("Native fitted viewport and selection cycle verified without changing saved DLOG geometry")
 
 
@@ -2215,6 +2258,9 @@ def verify_system_layout_write():
     drag_layout_control()
     _,save=wait_for_recognized(prefix+"-locked-typed",
         lambda image:system_layout_editor(image,True,selected=True))
+    frame=output/(prefix+"-locked-typed.ppm")
+    system_layout_navigation_controls(frame)
+    system_layout_logical_frame(frame,"31,296,554,497")
     click(*save)
     move_pointer(width-64,height//2)
     ok=wait_for_recognized(prefix+"-denied",lambda image:color_lock_alert(image,center=692))
@@ -2224,8 +2270,8 @@ def verify_system_layout_write():
         lambda image:system_layout_editor(image,True,selected=True))
     click(*revert)
     move_pointer(width-64,height//2)
-    wait_for_recognized(prefix+"-unchanged",lambda image:system_layout_editor(image,False))
-    owner_unlock(raise_inspector=False)
+    activation=wait_for_recognized(prefix+"-unchanged",system_layout_finder_activation)
+    owner_unlock(raise_inspector=False,finder_activation=activation)
     frame=output/"resedit-finder-unlocked-folder.ppm"
     require_menu_label(frame,"Save",(777,580,814,598))
     require_menu_label(frame,"Revert",(648,580,694,598))
@@ -2279,7 +2325,33 @@ def test_native_system_layout_frame():
         pass
     else:
         raise AssertionError("Stock native layout editor accepted as translated")
-    print("Native About layout geometry replay: PASS")
+    # Actual native drag/revert from the expanded editor. The selected
+    # logical frame and precise activation patch were captured, not drawn.
+    reverted=fixture.with_name("native-system-layout-owner-reverted.png")
+    dragged=fixture.with_name("native-system-layout-locked-drag.png")
+    assert system_layout_finder_activation(reverted)==(1260,790)
+    system_layout_editor(dragged,True,selected=True)
+    system_layout_navigation_controls(dragged)
+    system_layout_logical_frame(dragged,"31,296,554,497")
+    for image, validator in ((dragged,system_layout_finder_activation),
+            (dragged,lambda f:system_layout_logical_frame(f,"3,1296,554,497"))):
+        try:
+            validator(image)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Wrong editor activation/frame accepted")
+    with tempfile.TemporaryDirectory() as d,Image.open(reverted) as source:
+        covered=Path(d)/"covered-desktop.png"
+        source.paste((239,239,236),(1251,785,1270,798))
+        source.save(covered)
+        try:
+            system_layout_finder_activation(covered)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Covered desktop accepted for Finder activation")
+    print("Native About layout geometry and expanded editor activation replay: PASS")
 
 
 if sys.argv[1:]==["--test-native-system-layout-frame"]:

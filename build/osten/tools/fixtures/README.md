@@ -56,3 +56,13 @@ with Pillow and Tesseract installed. Passing the replay is not a new VM pass.
   Source preview-system-layout/resedit-system-layout-original-editor.ppm.
   Its complete key and visibly truncated title are distinct from icons
   and trailing windows; it validates the unchanged canvas and controls.
+
+- native-system-layout-{owner-reverted,locked-drag}.png: actual DLOG
+  frames in run 53228983846, combined evidence artifact 18439465549
+  SHA-256 580fad4466c733fd0af8b727fec6d383ca65c544d50b0020f65e94f54e77af03.
+  Sources preview-system-layout/resedit-system-layout-unchanged.ppm
+  and resedit-system-layout-locked-typed.ppm. Real drag +12 pixels,
+  exact logical frame, locked refusal and revert preceded the stalled
+  Finder activation. The expanded editor obscures the old disk target.
+  Replay tests the exposed desktop patch and rejects a covered target,
+  the changed control as stock, and ambiguous coordinate digit sequences.

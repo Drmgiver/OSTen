@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "OSTenResourceSave.h"
 #include "OSTenLayoutDocument.h"
+#include "OSTenPresentationText.h"
 
 #include <assert.h>
 #include <fstream>
@@ -45,6 +46,31 @@ AssertMode(const std::string& path, mode_t mode)
     struct stat info;
     assert(stat(path.c_str(), &info) == 0);
     assert((info.st_mode & 07777) == mode);
+}
+
+static void
+TestPresentationText()
+{
+    const std::map<std::string, std::string> tokens = {
+        {"value", "1.00"}, {"label", "{width} %n"},
+        {"width", "32"}, {"height", "32"}
+    };
+    std::string result;
+    assert(OSTenRenderPresentationText("{value} GB", tokens, result));
+    assert(result == "1.00 GB");
+    assert(OSTenRenderPresentationText("GiB: {value} %% %n", tokens, result));
+    assert(result == "GiB: 1.00 %% %n");
+    assert(OSTenRenderPresentationText(
+        "{label}  |  {width} x {height} RGBA  |  paint with mouse",
+        tokens, result));
+    assert(result == "{width} %n  |  32 x 32 RGBA  |  paint with mouse");
+    assert(OSTenRenderPresentationText("{unknown} {value}{value}", tokens, result));
+    assert(result == "{unknown} 1.001.00");
+    const std::string previous = result;
+    assert(!OSTenRenderPresentationText(std::string(4097, 'x'), tokens, result));
+    assert(result == previous);
+    assert(OSTenRenderPresentationText(std::string(4096, 'x'), tokens, result));
+    assert(result.size() == 4096);
 }
 
 static void
@@ -155,6 +181,7 @@ TestInstalledLayouts()
 
 int main()
 {
+    TestPresentationText();
     TestLayoutViewport();
     TestLayoutDocuments();
     TestInstalledLayouts();
