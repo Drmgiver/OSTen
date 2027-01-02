@@ -578,6 +578,44 @@ def validate_switcher_defaults() -> None:
 
 
 
+def validate_display_templates() -> None:
+    # Dynamic consumers delegate to a literal substitution helper. Check
+    # the shipped key/type/default even when the generic String() scan
+    # cannot follow those indirect calls.
+    groups = (
+        ("System", "system/System.cpp", (
+            ("TEXT", "diagnostics.tray.point_format", "{x}, {y}"),
+            ("TEXT", "diagnostics.tray.size_format", "{width}x{height}"),
+            ("TEXT", "diagnostics.tray.window_format", "{position}{size_label}{size}"),
+            ("TEXT", "diagnostics.tray.frame_format", "{position} {size}"),
+            ("TEXT", "diagnostics.tray.result_format", "{result})"),
+        )),
+        ("System", "system/AboutComputer.cpp", (
+            ("INFO", "about.memory_format.gb", "{value} GB"),
+            ("INFO", "about.memory_format.mb", "{value} MB"),
+            ("INFO", "about.memory_format.kb", "{value} KB"),
+        )),
+        ("ResourceEditor", "resedit/ResourceBrowser.cpp", (
+            ("TEXT", "browser.entries.dimensions", "{width} x {height}"),
+            ("TEXT", "browser.asset.details_format", "{type}  |  {filename}  |  {bytes} bytes"),
+            ("TEXT", "browser.pixel.heading", "{label}  |  {width} x {height} RGBA  |  paint with mouse"),
+        )),
+    )
+    for app, relative, fields in groups:
+        values = parse_manifest(BASE / app / "Interface.ostr")
+        index = parse_index(BASE / app / "ResourceIndex.osti")
+        source = (ROOT / "src/apps/osten" / relative).read_text(encoding="utf-8")
+        for kind, key, default in fields:
+            check(key in index and index[key][1] == kind,
+                  f"{app}: missing indexed display template {key}")
+            check(values.get(key) == default,
+                  f"{app}: changed shipped display template {key}")
+            check(f'"{key}"' in source and f'"{default}"' in source
+                  and "OSTenRenderPresentationText(" in source,
+                  f"{app}: missing runtime display template consumer {key}")
+    print("11 indexed display template bindings checked")
+
+
 def main() -> int:
     validate_osten_classic_decorator()
     for app in APPS:
@@ -612,6 +650,7 @@ def main() -> int:
     })
     validate_strip_order()
     validate_switcher_defaults()
+    validate_display_templates()
     if errors:
         print("\nFAILED", file=sys.stderr)
         for error in errors:

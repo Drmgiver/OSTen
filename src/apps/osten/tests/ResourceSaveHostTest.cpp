@@ -76,6 +76,25 @@ TestPresentationText()
     assert(result == "1234 B: {bytes} %n.wav (SND)");
     assert(OSTenRenderPresentationText("{unknown} {value}{value}", tokens, result));
     assert(result == "{unknown} 1.001.00");
+    const std::map<std::string, std::string> diagnostic = {
+        {"x", "-10"}, {"y", "20"}, {"width", "32"}, {"height", "64"},
+        {"position", "-10, 20"}, {"size_label", " size "},
+        {"size", "32x64"}, {"result", "-1"}
+    };
+    assert(OSTenRenderPresentationText("{x}, {y}", diagnostic, result));
+    assert(result == "-10, 20");
+    assert(OSTenRenderPresentationText("{width}x{height}", diagnostic, result));
+    assert(result == "32x64");
+    assert(OSTenRenderPresentationText(
+        "{position}{size_label}{size}", diagnostic, result));
+    assert(result == "-10, 20 size 32x64");
+    assert(OSTenRenderPresentationText("{position} {size}", diagnostic, result));
+    assert(result == "-10, 20 32x64");
+    assert(OSTenRenderPresentationText("{result})", diagnostic, result));
+    assert(result == "-1)");
+    assert(OSTenRenderPresentationText(
+        "Dimensions: {size}; origin: {position}", diagnostic, result));
+    assert(result == "Dimensions: 32x64; origin: -10, 20");
     const std::string previous = result;
     assert(!OSTenRenderPresentationText(std::string(4097, 'x'), tokens, result));
     assert(result == previous);

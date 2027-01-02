@@ -32,6 +32,7 @@
 #include "OSTenWordmark.h"
 #include "OSTenResources.h"
 #include "OSTenGlobalMenu.h"
+#include "OSTenPresentationText.h"
 #include <string>
 #include <sstream>
 #include <set>
@@ -45,6 +46,57 @@ const uint32 kShutDownOSTen = 'ossh';
 const uint32 kRestartOSTen = 'osre';
 const uint32 kClockTick = 'osct';
 const uint32 kTrayDiagnostics = 'osdg';
+
+
+// Keep diagnostic values as data while allowing ResEdit to change their
+// presentation, including ordering, separators, and units.
+static std::string
+TrayDisplay(const char* key, const char* fallback,
+    const std::map<std::string, std::string>& tokens)
+{
+    std::string result;
+    if (!OSTenRenderPresentationText(
+            OSTenSystemResources().String(key, fallback), tokens, result))
+        OSTenRenderPresentationText(fallback, tokens, result);
+    return result;
+}
+
+
+static std::string
+TrayPoint(int x, int y)
+{
+    return TrayDisplay("diagnostics.tray.point_format", "{x}, {y}",
+        {{"x", std::to_string(x)}, {"y", std::to_string(y)}});
+}
+
+
+static std::string
+TrayFrame(BRect frame, bool window)
+{
+    const std::string position = TrayPoint((int)frame.left, (int)frame.top);
+    const std::string size = TrayDisplay("diagnostics.tray.size_format",
+        "{width}x{height}", {{"width", std::to_string((int)frame.Width())},
+        {"height", std::to_string((int)frame.Height())}});
+    const std::string sizeLabel = window
+        ? OSTenSystemResources().String("diagnostics.tray.size", " size ") : " ";
+    const char* fallback = "{position}{size_label}{size}";
+    const char* key = window ? "diagnostics.tray.window_format"
+        : "diagnostics.tray.frame_format";
+    // The composed report may exceed the limit even if its components
+    // each fit. Fall back to stock numeric text, not an empty frame.
+    const std::map<std::string, std::string> tokens = {
+        {"position", position}, {"size_label", sizeLabel}, {"size", size}};
+    const char* stock = window ? fallback : "{position} {size}";
+    std::string result;
+    if (OSTenRenderPresentationText(
+            OSTenSystemResources().String(key, stock), tokens, result)
+        || OSTenRenderPresentationText(stock, tokens, result))
+        return result;
+    return std::to_string((int)frame.left) + ", "
+        + std::to_string((int)frame.top) + (window ? " size " : " ")
+        + std::to_string((int)frame.Width()) + "x"
+        + std::to_string((int)frame.Height());
+}
 
 
 // Draw the complete OSTen wordmark as the system menu's actual clickable item.
@@ -398,7 +450,8 @@ public:
 				else if (result == B_OK)
 					report << OSTenSystemResources().String("diagnostics.tray.accepted", "Accepted");
 				else
-					report << OSTenSystemResources().String("diagnostics.tray.failed", "Failed / incomplete (") << result << ")";
+					report << OSTenSystemResources().String("diagnostics.tray.failed", "Failed / incomplete (") << TrayDisplay("diagnostics.tray.result_format", "{result})",
+						{{"result", std::to_string(result)}}).c_str();
 			}
 			if (error == B_OK) {
 				bool value = false;
@@ -407,9 +460,7 @@ public:
 				if (reply.FindBool("window_hidden", &value) == B_OK)
 					report << OSTenSystemResources().String("diagnostics.tray.window_hidden", "\nWindow hidden: ") << (value ? OSTenSystemResources().String("diagnostics.tray.yes", "Yes") : OSTenSystemResources().String("diagnostics.tray.no", "No"));
 				if (reply.FindRect("window_frame", &frame) == B_OK)
-					report << OSTenSystemResources().String("diagnostics.tray.window_at", "\nWindow at: ") << (int)frame.left << ", "
-						<< (int)frame.top << OSTenSystemResources().String("diagnostics.tray.size", " size ") << (int)frame.Width()
-						<< "x" << (int)frame.Height();
+					report << OSTenSystemResources().String("diagnostics.tray.window_at", "\nWindow at: ") << TrayFrame(frame, true).c_str();
 				if (reply.FindBool("parent_present", &value) == B_OK)
 					report << OSTenSystemResources().String("diagnostics.tray.parent_present", "\nTray has parent: ") << (value ? OSTenSystemResources().String("diagnostics.tray.yes", "Yes") : OSTenSystemResources().String("diagnostics.tray.no", "No"));
 				if (reply.FindBool("parent_hidden", &value) == B_OK)
@@ -417,20 +468,15 @@ public:
 				if (reply.FindBool("tray_hidden", &value) == B_OK)
 					report << OSTenSystemResources().String("diagnostics.tray.tray_hidden", "\nTray hidden: ") << (value ? OSTenSystemResources().String("diagnostics.tray.yes", "Yes") : OSTenSystemResources().String("diagnostics.tray.no", "No"));
 				if (reply.FindRect("tray_frame", &frame) == B_OK)
-					report << OSTenSystemResources().String("diagnostics.tray.tray_frame", "\nTray frame: ") << (int)frame.left << ", "
-						<< (int)frame.top << " " << (int)frame.Width()
-						<< "x" << (int)frame.Height();
+					report << OSTenSystemResources().String("diagnostics.tray.tray_frame", "\nTray frame: ") << TrayFrame(frame, false).c_str();
 				if (reply.FindBool("replicant_hidden", &value) == B_OK)
 					report << OSTenSystemResources().String("diagnostics.tray.replicant_hidden", "\nReplicant hidden: ") << (value ? OSTenSystemResources().String("diagnostics.tray.yes", "Yes") : OSTenSystemResources().String("diagnostics.tray.no", "No"));
 				else
 					report << OSTenSystemResources().String("diagnostics.tray.replicant_not_found", "\nReplicant child: Not found");
 				if (reply.FindRect("replicant_frame", &frame) == B_OK)
-					report << OSTenSystemResources().String("diagnostics.tray.replicant_frame", "\nReplicant frame: ") << (int)frame.left << ", "
-						<< (int)frame.top << " " << (int)frame.Width()
-						<< "x" << (int)frame.Height();
+					report << OSTenSystemResources().String("diagnostics.tray.replicant_frame", "\nReplicant frame: ") << TrayFrame(frame, false).c_str();
 				if (reply.FindPoint("replicant_screen", &point) == B_OK)
-					report << OSTenSystemResources().String("diagnostics.tray.replicant_screen", "\nReplicant screen: ") << (int)point.x
-						<< ", " << (int)point.y;
+					report << OSTenSystemResources().String("diagnostics.tray.replicant_screen", "\nReplicant screen: ") << TrayPoint((int)point.x, (int)point.y).c_str();
 			}
 			(new BAlert(OSTenSystemResources().String("dialog.tray_diagnostics.title",
                 "System Tray Diagnostics"), report.String(),

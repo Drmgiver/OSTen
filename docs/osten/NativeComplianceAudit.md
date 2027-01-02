@@ -881,3 +881,16 @@ not expanded again. These are display resources, not editable numeric
 metadata, file names, or underlying resource identities. Native
 changed-template behavior remains to be verified. The catalog now
 contains 1,273 entries (Finder 222, System 316, ResourceEditor 735).
+
+### January 2 — System tray diagnostics display templates
+
+Five additional indexed TEXT resources make numeric tray diagnostics
+display formatting editable, including signed point coordinates, size,
+window and ordinary frames, and the result-code suffix. The prior
+editable labels and their stable IDs remain intact. Defaults preserve
+the same report, including its spaces and punctuation. Named literal
+tokens remain display-only; reply fields and diagnostic status values
+are unchanged. Host tests cover signed values and reordered frame fields.
+The current catalog contains 1,278 entries (Finder 222, System 321,
+ResourceEditor 735). Native edited-template behavior still requires
+a guest witness.

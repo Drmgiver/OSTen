@@ -352,3 +352,10 @@ switcher.arrow.right=37,11
 about.memory_format.gb={value} GB
 about.memory_format.mb={value} MB
 about.memory_format.kb={value} KB
+
+# Tray diagnostic display templates
+diagnostics.tray.point_format={x}, {y}
+diagnostics.tray.size_format={width}x{height}
+diagnostics.tray.window_format={position}{size_label}{size}
+diagnostics.tray.frame_format={position} {size}
+diagnostics.tray.result_format={result})

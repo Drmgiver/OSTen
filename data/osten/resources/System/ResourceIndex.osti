@@ -316,3 +316,8 @@ OSTEN-RESOURCE-INDEX/1
 0x1bbbc491|INFO|about.memory_format.gb|about.memory_format.gb|0|0
 0x3bcb017b|INFO|about.memory_format.mb|about.memory_format.mb|0|0
 0x23d9e63d|INFO|about.memory_format.kb|about.memory_format.kb|0|0
+0x5a4573e2|TEXT|diagnostics.tray.point_format|diagnostics.tray.point_format|0|0
+0x8bea667b|TEXT|diagnostics.tray.size_format|diagnostics.tray.size_format|0|0
+0x7131ae98|TEXT|diagnostics.tray.window_format|diagnostics.tray.window_format|0|0
+0x37d537eb|TEXT|diagnostics.tray.frame_format|diagnostics.tray.frame_format|0|0
+0xb1be62e3|TEXT|diagnostics.tray.result_format|diagnostics.tray.result_format|0|0
