@@ -227,6 +227,13 @@ int main()
     assert(!OSTenMemoryMeterFill(88, 11, 1, 1, 0, 1, true, meter));
     assert(!OSTenMemoryMeterFill(88, 11, NAN, 1, 1, 1, true, meter));
     // Drawing, delayed rename hit, and editor share this baseline.
+    assert(OSTenClampLocalCoordinate(9, 17) == 9);
+    assert(OSTenClampLocalCoordinate(15, 22) == 15);
+    assert(OSTenClampLocalCoordinate(15, 10) == 10);
+    assert(OSTenClampLocalCoordinate(-5, 17) == 0);
+    assert(OSTenClampLocalCoordinate(8192, 3) == 3);
+    assert(OSTenClampLocalCoordinate(NAN, 17) == 0);
+    assert(OSTenClampLocalCoordinate(5, NAN) == 0);
     assert(OSTenIconPartCoordinate(27, 40, 40) == 27);
     assert(OSTenIconPartCoordinate(8, 37, 37) == 8);
     assert(OSTenIconPartCoordinate(27, 40, 80) == 54);

@@ -980,3 +980,26 @@ Host screenshot replay proves the stock and expected changed inset
 can be distinguished, including rejection of an out-of-band fill pixel.
 The changed replay is not a native edit. Native numeric acceptance is
 pending. The catalog remains at 1,336 entries.
+
+### January 2 — Finder list drawing and editing geometry
+
+All eleven routes of the preceding catalog build (draft 455505d,
+preview run 53316386369) passed, including the live stock About
+meter frames. The numerical edit round trip is now queued as the
+twelfth independent route; it is not yet an accepted result.
+
+The next staged Finder batch exposes six disclosure-triangle
+vertices, the relative list icon frame, three column text insets,
+and the three inline-rename field extents. Disclosure vertices
+share the existing arrow hit width and are bounded by the row;
+the list icon is clipped to the row height. The stock positions
+remain unchanged and the inline field cannot acquire a negative
+width in a narrow viewport. The complete indexed catalog now
+contains 1,349 entries (Finder 283, System 331, ResourceEditor 735).
+The native Finder menu route additionally checks the stock list
+document borders and white margins in both independent boots.
+Both real previous-build list captures passed that new witness;
+a changed border pixel was rejected. This is stock replay, not
+proof that an edited disclosure or list icon has been consumed
+in a new guest. The new candidate is staged separately until the
+numeric acceptance run completes.

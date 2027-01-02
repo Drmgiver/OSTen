@@ -270,3 +270,16 @@ OSTEN-RESOURCE-INDEX/1
 0xb3666cb9|NUMB|desktop.label.ascent|desktop.label.ascent|0|0
 0xf44e671b|NUMB|desktop.label.descent|desktop.label.descent|0|0
 0x20841e6d|WLAY|layout.popup_tab.title_at|layout.popup_tab.title_at|0|0
+0xbdfd8301|WLAY|layout.list.disclosure.open.a|layout.list.disclosure.open.a|0|0
+0xbafd7e48|WLAY|layout.list.disclosure.open.b|layout.list.disclosure.open.b|0|0
+0xbbfd7fdb|WLAY|layout.list.disclosure.open.c|layout.list.disclosure.open.c|0|0
+0x4cbeb4e9|WLAY|layout.list.disclosure.closed.a|layout.list.disclosure.closed.a|0|0
+0x49beb030|WLAY|layout.list.disclosure.closed.b|layout.list.disclosure.closed.b|0|0
+0x4abeb1c3|WLAY|layout.list.disclosure.closed.c|layout.list.disclosure.closed.c|0|0
+0x6a070958|WLAY|layout.list.icon_frame|layout.list.icon_frame|0|0
+0xc10a7edb|NUMB|layout.list.name_trailing_inset|layout.list.name_trailing_inset|0|0
+0xc5c881c7|NUMB|layout.list.value_leading_inset|layout.list.value_leading_inset|0|0
+0x6d933383|NUMB|layout.list.value_trailing_inset|layout.list.value_trailing_inset|0|0
+0x2542ef72|NUMB|layout.list.rename_right_inset|layout.list.rename_right_inset|0|0
+0xa66d5f8b|NUMB|layout.list.rename_top_inset|layout.list.rename_top_inset|0|0
+0x30ca5f0a|NUMB|layout.list.rename_width|layout.list.rename_width|0|0
