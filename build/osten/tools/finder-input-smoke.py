@@ -2178,7 +2178,7 @@ def require_near_line(image, expected, candidates):
         raise RuntimeError(f"Expected one fitted outline line from {candidates}, got {verified}")
 
 
-def system_layout_fitted_editor(image, selected=False):
+def system_layout_fitted_editor(image, selected=False, moved=False):
     # Actual stock canvas origin 134,112 + 20 margin; fit scale 411/559.
     # About window height 559 no longer clips its bottom outline. The apps
     # frame was previously moved +12 logical pixels through native drag.
@@ -2189,14 +2189,21 @@ def system_layout_fitted_editor(image, selected=False):
     require_near_line(image,(42,68,99),[(200,y,530,y+1) for y in (542,543,544)])
     require_near_line(image,(42,68,99),[(x,180,x+1,520) for x in (579,580,581)])
     require_rgb_patch(image,(733,430,740,450),(252,252,251))
-    require_near_line(image,(80,90,103),[(x,390,x+1,470) for x in (176,177,178)])
+    dx = 9 if moved else 0
+    require_near_line(image,(80,90,103),[(x+dx,390,x+dx+1,470)
+        for x in (176,177,178)])
     require_near_line(image,(80,90,103),[(200,y,520,y+1) for y in (496,497,498)])
+    if moved:
+        # Old outline has returned to the window paper; the scaled
+        # nine-pixel movement is not a nine-logical-pixel edit.
+        require_rgb_patch(image,(176,390,180,410),(252,252,251))
     require_rgb_patch(image,(205,470,250,485),
         (191,220,250) if selected else (234,234,232))
     require_menu_label(image,"Control frame",(881,517,979,552))
     if selected:
         require_menu_label(image,"apps",(986,126,1080,148))
-        system_layout_logical_frame(image,"31,296,554,497")
+        system_layout_logical_frame(image,
+            "43,296,566,497" if moved else "31,296,554,497")
     return True
 
 
@@ -2213,6 +2220,27 @@ def verify_system_layout_viewport_after_boot():
     click(1137,621)
     move_pointer(width-64,height//2)
     wait_for_recognized(prefix+"-fit-selected",lambda image:system_layout_fitted_editor(image,True))
+    # At 411/559 scale, 9 physical pixels must move exactly 12
+    # logical pixels. Test a real pointer drag and discard it afterwards.
+    resedit_stage("verify fitted drag converts physical pixels into logical geometry")
+    move_pointer(300,470)
+    command('input-send-event', {'events':[
+        {'type':'btn','data':{'down':True,'button':'left'}}]})
+    time.sleep(.3)
+    move_pointer(309,470)
+    time.sleep(.4)
+    command('input-send-event', {'events':[
+        {'type':'btn','data':{'down':False,'button':'left'}}]})
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-fit-dragged",
+        lambda image:system_layout_fitted_editor(image,True,moved=True))
+    click(670,589)
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-fit-reverted",system_layout_fitted_editor)
+    click(1137,621)
+    move_pointer(width-64,height//2)
+    wait_for_recognized(prefix+"-fit-reselected",
+        lambda image:system_layout_fitted_editor(image,True))
     click(1137,579)
     move_pointer(width-64,height//2)
     frame=output/(prefix+"-actual-selected.ppm")
@@ -2355,7 +2383,30 @@ def test_native_system_layout_frame():
             pass
         else:
             raise AssertionError("Covered desktop accepted for Finder activation")
-    print("Native About layout geometry and expanded editor activation replay: PASS")
+    # Independent actual cold boot from exact successful attempt of
+    # 53254249364; no synthetic translation or fitted rendering.
+    actual_about=fixture.with_name("native-system-layout-shifted-about.png")
+    fitted=fixture.with_name("native-system-layout-fit.png")
+    fitted_selected=fixture.with_name("native-system-layout-fit-selected.png")
+    actual_selected=fixture.with_name("native-system-layout-actual-selected.png")
+    native_system_about_layout(actual_about,True)
+    system_layout_fitted_editor(fitted)
+    system_layout_fitted_editor(fitted_selected,True)
+    system_layout_editor(actual_selected,True,selected=True)
+    system_layout_logical_frame(actual_selected,"31,296,554,497")
+    for image,validator in (
+            (actual_about,lambda f:native_system_about_layout(f,False)),
+            (fitted,lambda f:system_layout_fitted_editor(f,True)),
+            (fitted_selected,system_layout_fitted_editor),
+            (actual_selected,lambda f:system_layout_fitted_editor(f,True)),
+            (fitted_selected,lambda f:system_layout_fitted_editor(f,True,moved=True))):
+        try:
+            validator(image)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Wrong actual viewport or geometry accepted")
+    print("Native About layout geometry, expanded editor activation and fitted viewport replay: PASS")
 
 
 if sys.argv[1:]==["--test-native-system-layout-frame"]:

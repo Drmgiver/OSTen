@@ -235,3 +235,18 @@ label.list.document=Document
 desktop.disk.label=OSTen
 desktop.trash.label=Trash
 desktop.label.bottom_inset=8
+
+# Icon label, artwork and inline rename geometry
+layout.icons.icon_left=23
+layout.icons.icon_width=40
+layout.icons.icon_height=37
+layout.icons.label_baseline=65
+layout.icons.label_truncate_inset=6
+layout.icons.label_padding_x=3
+layout.icons.label_ascent=13
+layout.icons.label_descent=3
+layout.icons.rename_hit_above=15
+layout.icons.rename_hit_below=5
+layout.icons.rename_editor_above=16
+layout.icons.rename_editor_below=8
+layout.icons.rename_editor_side=10

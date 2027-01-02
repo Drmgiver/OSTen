@@ -394,7 +394,8 @@ public:
         SetHighColor(ui_color(B_MENU_BACKGROUND_COLOR));
         FillRect(Bounds());
         SetHighColor(OSTenSystemResources().Color("color.system_notices.1", rgb_color{120, 120, 120, 255}));
-        StrokeLine(BPoint(0, 5), BPoint(0, 21));
+        StrokeLine(OSTenSystemResources().Point("notification.divider.start", BPoint(0, 5)),
+            OSTenSystemResources().Point("notification.divider.end", BPoint(0, 21)));
         SetHighColor(OSTenSystemResources().Color("color.system_notices.2", rgb_color{24, 24, 24, 255}));
         BFont font = OSTenSystemResources().Font(
             "font.system_notices", be_plain_font);

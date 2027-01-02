@@ -222,3 +222,16 @@ OSTEN-RESOURCE-INDEX/1
 0x9a60ae86|TEXT|desktop.disk.label|desktop.disk.label|0|0
 0x9174b78f|TEXT|desktop.trash.label|desktop.trash.label|0|0
 0x2f6bd9ba|NUMB|desktop.label.bottom_inset|desktop.label.bottom_inset|0|0
+0x00388722|NUMB|layout.icons.icon_left|layout.icons.icon_left|0|0
+0x1e91499d|NUMB|layout.icons.icon_width|layout.icons.icon_width|0|0
+0x5e0f3374|NUMB|layout.icons.icon_height|layout.icons.icon_height|0|0
+0xea9558a7|NUMB|layout.icons.label_baseline|layout.icons.label_baseline|0|0
+0xb60d62fc|NUMB|layout.icons.label_truncate_inset|layout.icons.label_truncate_inset|0|0
+0xff917b42|NUMB|layout.icons.label_padding_x|layout.icons.label_padding_x|0|0
+0xf8aa022e|NUMB|layout.icons.label_ascent|layout.icons.label_ascent|0|0
+0x9bddfc06|NUMB|layout.icons.label_descent|layout.icons.label_descent|0|0
+0xf5043641|NUMB|layout.icons.rename_hit_above|layout.icons.rename_hit_above|0|0
+0x85621e9d|NUMB|layout.icons.rename_hit_below|layout.icons.rename_hit_below|0|0
+0x5503ea51|NUMB|layout.icons.rename_editor_above|layout.icons.rename_editor_above|0|0
+0x35781fad|NUMB|layout.icons.rename_editor_below|layout.icons.rename_editor_below|0|0
+0x34bbe643|NUMB|layout.icons.rename_editor_side|layout.icons.rename_editor_side|0|0

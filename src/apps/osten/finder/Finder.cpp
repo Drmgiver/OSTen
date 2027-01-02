@@ -44,6 +44,7 @@
 #include "HighResDesktopArtwork.h"
 #include "OSTenResources.h"
 #include "OSTenGlobalMenu.h"
+#include "OSTenLayoutDocument.h"
 #include <sstream>
 
 
@@ -77,6 +78,29 @@ const char* kDesktopPositionAttribute = "OSTen:desktop_position";
 const float kCellWidth = OSTenFinderResources().Number("layout.icons.cell_width", 94, 70, 160);
 const float kCellHeight = OSTenFinderResources().Number("layout.icons.cell_height", 86, 60, 170);
 const float kIconTop = OSTenFinderResources().Number("layout.icons.icon_top", 8, 0, 36);
+const float kIconLeft = OSTenFinderResources().Number("layout.icons.icon_left", 23, 0, 128);
+const float kIconWidth = OSTenFinderResources().Number("layout.icons.icon_width", 40, 25, 128);
+const float kIconHeight = OSTenFinderResources().Number("layout.icons.icon_height", 37, 30, 128);
+const float kIconLabelBaseline = OSTenFinderResources().Number("layout.icons.label_baseline", 65, 16, 160);
+const float kIconLabelInset = OSTenFinderResources().Number("layout.icons.label_truncate_inset", 6, 0, 64);
+const float kIconLabelPadding = OSTenFinderResources().Number("layout.icons.label_padding_x", 3, 0, 32);
+const float kIconLabelAscent = OSTenFinderResources().Number("layout.icons.label_ascent", 13, 1, 48);
+const float kIconLabelDescent = OSTenFinderResources().Number("layout.icons.label_descent", 3, 0, 32);
+const float kIconRenameHitAbove = OSTenFinderResources().Number("layout.icons.rename_hit_above", 15, 1, 48);
+const float kIconRenameHitBelow = OSTenFinderResources().Number("layout.icons.rename_hit_below", 5, 0, 32);
+const float kIconRenameEditorAbove = OSTenFinderResources().Number("layout.icons.rename_editor_above", 16, 1, 48);
+const float kIconRenameEditorBelow = OSTenFinderResources().Number("layout.icons.rename_editor_below", 8, 1, 48);
+const float kIconRenameEditorSide = OSTenFinderResources().Number("layout.icons.rename_editor_side", 10, 0, 48);
+
+// All three icon-label paths share the same owner-editable baseline.
+// Keep it within the cell when the owner selects a shorter icon grid.
+static float
+FinderIconLabelBaseline(BRect cell)
+{
+    return OSTenIconLabelBaseline(cell.top, cell.Height(), kIconLabelBaseline,
+        kIconRenameHitBelow, kIconLabelDescent, kIconRenameEditorBelow);
+}
+
 // Client-frame top must also accommodate the MacDecorator's title above it.
 // The global System bar occupies the first 26 screen pixels.
 const float kFinderClientMinTop = OSTenFinderResources().Number("layout.folder.min_top", 54, 38, 120);
@@ -535,8 +559,8 @@ public:
         if (Window()->CurrentMessage() != NULL)
             Window()->CurrentMessage()->FindInt32("clicks", &clicks);
         if (!fListMode && hit >= 0 && fItems[hit].selected && !extend && clicks == 1
-            && where.y >= fItems[hit].cell.top + 50
-            && where.y <= fItems[hit].cell.top + 70) {
+            && where.y >= FinderIconLabelBaseline(fItems[hit].cell) - kIconRenameHitAbove
+            && where.y <= FinderIconLabelBaseline(fItems[hit].cell) + kIconRenameHitBelow) {
             // Wait until the double-click window has passed, allowing
             // the same label to be used for opening and dragging.
             fRenameClickCandidate = hit;
@@ -882,8 +906,11 @@ private:
 			editor.Set(left, item.cell.top + 1,
 				std::min(Bounds().right - 8, left + 195), item.cell.bottom);
 		} else {
-			editor.Set(item.cell.left - 10, item.cell.top + 49,
-				item.cell.right + 10, item.cell.top + 73);
+			const float baseline = FinderIconLabelBaseline(item.cell);
+			editor.Set(item.cell.left - kIconRenameEditorSide,
+                baseline - kIconRenameEditorAbove,
+				item.cell.right + kIconRenameEditorSide,
+                baseline + kIconRenameEditorBelow);
 		}
         fRenameEditor = new InlineRenameEditor(editor, item.name.String());
         AddChild(fRenameEditor);
@@ -1379,8 +1406,9 @@ private:
 			_DrawListItem(item);
 			return;
 		}
-		BRect icon(item.cell.left + 23, item.cell.top + kIconTop,
-			item.cell.left + 63, item.cell.top + kIconTop + 37);
+		BRect icon(item.cell.left + kIconLeft, item.cell.top + kIconTop,
+			item.cell.left + kIconLeft + kIconWidth,
+            item.cell.top + kIconTop + kIconHeight);
 		if (item.isDirectory) {
 			if (!_DrawArtworkIcon(icon, kFolderIcon))
 				_DrawFolderIcon(icon);
@@ -1397,12 +1425,13 @@ private:
             && &item == &fItems[fRenameIndex])
             return;
 		BString display(item.name);
-		TruncateString(&display, B_TRUNCATE_MIDDLE, item.cell.Width() - 6);
+		TruncateString(&display, B_TRUNCATE_MIDDLE,
+            std::max(1.0f, item.cell.Width() - kIconLabelInset));
 		float textWidth = StringWidth(display.String());
 		float textX = item.cell.left + (item.cell.Width() - textWidth) / 2;
-		float baseline = item.cell.top + 65;
-		BRect label(textX - 3, baseline - 13, textX + textWidth + 3,
-			baseline + 3);
+		float baseline = FinderIconLabelBaseline(item.cell);
+		BRect label(textX - kIconLabelPadding, baseline - kIconLabelAscent,
+            textX + textWidth + kIconLabelPadding, baseline + kIconLabelDescent);
 		if (item.selected) {
 			SetHighColor(OSTenFinderResources().Color("color.icon_labels.highcolor.01", rgb_color{0, 0, 128, 255}));
 			FillRect(label);

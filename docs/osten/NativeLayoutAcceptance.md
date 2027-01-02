@@ -119,3 +119,25 @@ Finder MENU saved and shut down, but the separate cold boot stalled
 at the splash with identical disk counters (40,187,392 read and 63,488
 written) over thirty samples. It has passed on an earlier exact
 build. The new run retains all acceptance checks.
+
+## January 2 — Native DLOG and viewport acceptance
+
+Exact source 5c2218d96e8295869806b6744522d15cdb308a7a, run
+53254249364, verification c3b7be9efb1ef6b21dd23360a89083273e086588.
+All eleven separate native routes passed after rerunning only the
+system-layout job. The initial layout attempt saved, reverted and
+cleanly shut down but stalled at a guest boot splash; the exact rerun
+(job 164953573405) independently proved the actual new About list
+borders, native Finder row, unchanged neighboring header and paper,
+and reopened the same stable DLOG ID d6e04b19. Fit exposed the full
+previously clipped window and control bottom, Next selected apps at
+31,296,554,497, and Actual Size retained the saved logical frame.
+Combined evidence artifact 18453550384, SHA-256
+4d251fde8af4153eda831708abd77c2572d59f7c7583ecb47bcbb0c30a9dcb4c.
+Actual lossless frames are added to the existing replay tests.
+
+The next native acceptance refinement exercises a nine-screen-pixel
+drag on the fitted list, expecting twelve logical pixels, and Revert
+without writing the new draft. Re-select and return to Actual Size
+must reproduce the saved geometry. This added input path is staged,
+not yet native-verified.

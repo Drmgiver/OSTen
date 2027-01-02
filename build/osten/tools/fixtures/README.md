@@ -71,3 +71,16 @@ with Pillow and Tesseract installed. Passing the replay is not a new VM pass.
   translated DLOG after unlocked Save and Revert, run 53243192667.
   Used to validate the exposed Finder activation patch before shutdown;
   not evidence of independent cold-boot persistence.
+
+- native-system-layout-{shifted-about,fit,fit-selected,actual-selected}.png:
+  actual independent cold boot from exact run 53254249364, successful
+  rerun of the system-layout route (job 164953573405). Combined evidence
+  artifact 18453550384, SHA-256
+  4d251fde8af4153eda831708abd77c2572d59f7c7583ecb47bcbb0c30a9dcb4c.
+  Sources under preview-system-layout/restarted/:
+  resedit-system-layout-native-after-boot.ppm,
+  resedit-system-layout-fit.ppm, resedit-system-layout-fit-selected.ppm,
+  resedit-system-layout-actual-selected.ppm. The live About list moved
+  12 pixels, Fit exposed the full window/control, Next selected the exact
+  stable control and Actual Size retained its persisted logical frame.
+  Lossless replay and stock/fit/selection negative tests.

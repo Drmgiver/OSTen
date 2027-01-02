@@ -212,6 +212,12 @@ int main()
 {
     TestPresentationText();
     TestLayoutViewport();
+    // Drawing, delayed rename hit, and editor share this baseline.
+    assert(OSTenIconLabelBaseline(8, 80, 65, 5, 3, 8) == 73);
+    assert(OSTenIconLabelBaseline(8, 80, 55, 5, 3, 8) == 63);
+    assert(OSTenIconLabelBaseline(8, 54, 65, 5, 3, 8) == 54);
+    assert(OSTenIconLabelBaseline(8, 54, 65, 20, 3, 8) == 42);
+
     TestLayoutDocuments();
     TestInstalledLayouts();
     char directory[] = "/tmp/osten-resource-save-XXXXXX";

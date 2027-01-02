@@ -28,6 +28,16 @@ OSTenParseLayoutFrame(const std::string& value, float& l, float& t,
         && std::isfinite(b) && r > l && b > t;
 }
 
+// Shared stock/custom Finder icon-label baseline. The same value drives
+// the text, rename hit range, and editor placement.
+inline float
+OSTenIconLabelBaseline(float top, float height, float requested,
+    float hitBelow, float labelBelow, float editorBelow)
+{
+    return top + std::min(requested, std::max(0.0f,
+        height - std::max(hitBelow, std::max(labelBelow, editorBelow))));
+}
+
 // A presentation-only transform. Compute in double precision because an
 // owner can have large or negative resource coordinates. Do not modify
 // the original logical geometry merely to fit it on screen.

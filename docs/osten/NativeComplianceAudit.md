@@ -894,3 +894,17 @@ are unchanged. Host tests cover signed values and reordered frame fields.
 The current catalog contains 1,278 entries (Finder 222, System 321,
 ResourceEditor 735). Native edited-template behavior still requires
 a guest witness.
+
+### January 2 — Shared Finder icon and inline rename geometry
+
+Thirteen indexed NUMB entries expose the icon artwork position and
+dimensions, label baseline and padding, text truncation and inline
+rename hit/editor extents. The label, delayed rename hit zone and
+editor use the same logical baseline rather than independent hardcoded
+offsets. The baseline is clamped inside a short customized cell, and
+text width is bounded. Existing grid and icon-top resources retain
+their stable IDs and defaults; stock geometry is unchanged. Two more
+WLAY entries expose the Notices button divider endpoints. Host
+catalog/consumer validation is in place; native customized geometry
+has not yet been verified. The staged catalog contains 1,293 entries
+(Finder 235, System 323, ResourceEditor 735).

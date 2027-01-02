@@ -359,3 +359,6 @@ diagnostics.tray.size_format={width}x{height}
 diagnostics.tray.window_format={position}{size_label}{size}
 diagnostics.tray.frame_format={position} {size}
 diagnostics.tray.result_format={result})
+
+notification.divider.start=0,5
+notification.divider.end=0,21
